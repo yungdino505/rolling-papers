@@ -227,7 +227,10 @@ verify() {
   # ---- 1. digest -------------------------------------------------------------------------------
   sumsfile=$SUMS
   [ -z "$sumsfile" ] && sumsfile=$(dirname -- "$archive")/SHA256SUMS.txt
-  have=$(sha256sum "$archive" | cut -d' ' -f1)
+  # Read through stdin, not by name: coreutils prefixes an escaped line with a backslash when the
+  # path holds one, and on Windows every path does — so `cut` used to hand back `bc123…` and
+  # report a digest mismatch against a file that was correct.
+  have=$(sha256sum < "$archive" | cut -d' ' -f1)
   if [ -f "$sumsfile" ]; then
     want=$(awk -v n="$base" 'substr($0, length($0) - length(n) + 1) == n { print $1; exit }' "$sumsfile")
     if [ -z "$want" ]; then
@@ -259,7 +262,9 @@ verify() {
   modes=$TMPROOT/$(basename "$archive" .tar.gz).modes
   # --numeric-owner: without it tar prints uid 0 as `root` on any host whose passwd file has an entry
   # for it, so the owner check would pass here and go red on the first Linux runner. Numbers everywhere.
-  if ! tar --numeric-owner -tvf "$archive" > "$list" 2> "$TMPROOT/tar.err"; then
+  # Read it by name from its own folder. Passed as a path, a Windows archive name (C:…) is taken
+  # for a remote host and GNU tar on Windows answers "Cannot connect to C:".
+  if ! ( cd "$(dirname -- "$archive")" && tar --numeric-owner -tvf "$(basename -- "$archive")" ) > "$list" 2> "$TMPROOT/tar.err"; then
     bad "tar cannot read the archive: $(head -1 "$TMPROOT/tar.err")"
     return
   fi
@@ -311,7 +316,7 @@ verify() {
   # ---- 5. one unpack, every content check on the tree -------------------------------------------
   tree=$TMPROOT/$(basename "$archive" .tar.gz).d
   mkdir -p "$tree"
-  if ! tar -xzf "$archive" -C "$tree" 2> "$TMPROOT/tar.err"; then
+  if ! ( cd "$(dirname -- "$archive")" && tar -xzf "$(basename -- "$archive")" -C "$tree" ) 2> "$TMPROOT/tar.err"; then
     bad "unpacking failed: $(head -1 "$TMPROOT/tar.err")"
     return
   fi

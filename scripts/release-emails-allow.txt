@@ -29,3 +29,8 @@ info@izenpe.com
 # never be classified as an address here — the pattern needs `local@domain` — but they did once get
 # reported as "the maintainer line is compiled into the executable", which was wrong.
 logues@hotwax.club
+
+# The typeface's own contact, inside the OFL text we are required to ship with the font. It is
+# attribution in a licence, not a contact detail of ours: the file is IM-FELL-ENGLISH-OFL.txt, it
+# travels unmodified, and removing the line would be editing somebody else's licence.
+mail@iginomarini.com
