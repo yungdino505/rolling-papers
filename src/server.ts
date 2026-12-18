@@ -42,6 +42,7 @@ import type { Runner } from "./publish";
 import { mergeRelayTargets, relayListTags, saveRelayList, validateRelayEntries } from "./relayList";
 import { fetchFeed, type Feed } from "./feed";
 import { resolveInput, searchDirectory } from "./discover";
+import { createFeedCache } from "./feedCache";
 import { amyStatus, databasePath, dataDir, env } from "./paths";
 import { cancelPairing, accountSigner, logoffAccount, pairingQr, pairingState, startPairing } from "./pairing";
 import { AMY_VERSION } from "./amyRunner";
@@ -282,7 +283,7 @@ export function createApp(options: AppOptions = {}) {
           return json({ ok: false, errors: [{ where: "feed", message: result.reason }] }, 400);
         }
         saveSettings({ feedUrl: result.found.feedUrl, feedSkipped: false });
-        feedCache = { at: Date.now(), feed: result.found.feed };
+        feedCache.set(result.found.feedUrl, result.found.feed);
         return json({
           ok: true,
           via: result.found.via,
@@ -339,7 +340,7 @@ export function createApp(options: AppOptions = {}) {
           );
         }
         saveSettings({ feedUrl: url, feedSkipped: false });
-        feedCache = { at: Date.now(), feed };
+        feedCache.set(url, feed);
         return json({ ok: true, show: { title: feed.title, episodes: feed.episodes.length, podcastGuid: feed.podcastGuid } });
       }
 
@@ -414,7 +415,10 @@ export function createApp(options: AppOptions = {}) {
       }
 
       if (req.method === "GET" && path === "/api/feed") {
-        const feed = options.feed !== undefined ? options.feed : await loadFeed();
+        // `?refresh=1` is the Retry beside a feed that did not answer. Without it the only way to
+        // ask again was a restart, and the page had nothing to offer but an empty form.
+        const refresh = url.searchParams.get("refresh") === "1";
+        const feed = options.feed !== undefined ? options.feed : await loadFeed(undefined, { refresh });
         return feed
           ? json({
               title: feed.title,
@@ -782,20 +786,15 @@ async function readJson<T>(req: Request): Promise<T | null> {
   }
 }
 
-/** Cached: the feed changes when an episode drops, not per keystroke. */
-let feedCache: { at: number; feed: Feed | null } | null = null;
+/** The feed the page asks for on every boot, remembered for as long as that is still true. */
+const feedCache = createFeedCache(fetchFeed);
 
-async function loadFeed(url = loadSettings().feedUrl): Promise<Feed | null> {
+async function loadFeed(
+  url = loadSettings().feedUrl,
+  opts: { refresh?: boolean } = {},
+): Promise<Feed | null> {
   if (!url) return null;
-  if (feedCache && Date.now() - feedCache.at < 10 * 60 * 1000) return feedCache.feed;
-  try {
-    const feed = await fetchFeed(url);
-    feedCache = { at: Date.now(), feed };
-    return feed;
-  } catch {
-    feedCache = { at: Date.now(), feed: null };
-    return null;
-  }
+  return feedCache.get(url, opts);
 }
 
 function json(body: unknown, status = 200): Response {
