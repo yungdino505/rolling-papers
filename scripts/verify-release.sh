@@ -214,7 +214,7 @@ published_check() { # asset-name local-sha
     "") bad "published: $name is not an asset of $repo $tag" ;;
     "-") skip "published: $name carries no digest on GitHub, so it cannot be compared" ;;
     "sha256:$local_sha") pass "published: $name on $repo $tag is these bytes" ;;
-    *) bad "published: $name on $repo $tag is $want; this file is sha256:$local_sha" ;;
+    *) bad "published: this file is sha256:$local_sha; $repo $tag serves $want for $name. Two builds of one commit are different files (docs/BUILD_LOG.md), so a red here means these are not the released bytes: it can only pass against the file that was uploaded." ;;
   esac
 }
 
