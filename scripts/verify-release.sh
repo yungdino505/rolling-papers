@@ -285,7 +285,7 @@ verify() {
 
   # ---- 4. the layout a runtime needs ------------------------------------------------------------
   if [ "$platform" = "linux" ]; then binary=./rolling-papers; else binary=./rolling-papers.exe; fi
-  for m in "$binary" ./README.md ./README-FIRST.txt ./LICENSE ./THIRD-PARTY.md; do
+  for m in "$binary" ./README.md ./README-FIRST.txt ./LICENSE ./THIRD-PARTY.md ./IM-FELL-ENGLISH-OFL.txt; do
     if awk -F'\t' -v n="$m" '$2 == n { found = 1 } END { exit !found }' "$modes"; then :; else
       bad "missing member: $m"
     fi

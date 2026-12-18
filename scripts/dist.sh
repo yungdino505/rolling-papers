@@ -60,7 +60,7 @@ for p in linux win; do
 done
 
 for d in linux win; do
-  cp LICENSE THIRD-PARTY.md README.md "$OUT/$d/"
+  cp LICENSE THIRD-PARTY.md IM-FELL-ENGLISH-OFL.txt README.md "$OUT/$d/"
 done
 # The unpack instruction names the archive it travels in, so it has to carry that archive's version:
 # a 1.0.0 tarball telling the user to unpack 0.1.0 fails on the first command they run, and nothing
