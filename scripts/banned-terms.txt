@@ -16,4 +16,9 @@
 #
 # A fresh clone therefore has no list and checks nothing: seed it before you publish.
 #
+# The count below is how a clone finds that out instead of believing itself complete: the tracked stub
+# cannot carry the hashes, but it can carry the size. Fewer than this and both checks say so.
+#
+# expected-entries: 9
+#
 # Add a line:  printf 'word' | sha256sum | cut -c1-16   >> scripts/release-terms.local.txt

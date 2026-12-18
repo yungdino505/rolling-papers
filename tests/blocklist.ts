@@ -43,6 +43,20 @@ export function spellings(word: string): string[] {
 }
 
 /**
+ * How many entries the tracked stub says the local list should hold.
+ *
+ * A count is not a confirmation oracle — it says nothing about which words are in the list — so unlike
+ * the hashes it can be tracked. It turns "did anything load" into "did everything load": a clone
+ * seeded from an older copy passes every check while missing whatever was added since.
+ */
+export function expectedEntries(root: string = ROOT): number | null {
+  const tracked = join(root, "scripts", "banned-terms.txt");
+  if (!existsSync(tracked)) return null;
+  const found = readFileSync(tracked, "utf8").match(/^#\s*expected-entries:\s*(\d+)\s*$/m);
+  return found ? Number(found[1]) : null;
+}
+
+/**
  * The tracked stub plus the gitignored list, exactly as the file scan reads them.
  *
  * Both files, because the tracked one is comments only: a reader that picks the wrong one of the

@@ -49,6 +49,22 @@ A commit message is published the moment it lands and survives every later rewri
   checked, what is still unproven.
 - **Art lands once per release, in one commit.** Passes stay local.
 
+## The blocklist
+
+Two files, and only one of them is tracked. `scripts/banned-terms.txt` is a stub that declares how many
+entries the real list should hold; `scripts/release-terms.local.txt` holds the hashes and is gitignored,
+because a published list of 16-hex prefixes of guessable words is a confirmation oracle.
+
+**A fresh clone checks nothing until you seed it.** Copy the local list from a checkout that has one. A
+clone that is short of the declared count fails the suite and refuses the push, with a sentence that
+says so, rather than passing against a list it believes is complete.
+
+The list covers names of people and of working agents, and it is enforced on three surfaces: every
+tracked file, the archive when one is built, and **every commit message and git identity in a push**.
+Commit messages are read by `scripts/message-scan.ts` from the pre-push hook, never by eye alone. The
+git identity is additionally pinned: only the identities this repo publishes under are accepted, so a
+name that is not on the list yet is still refused.
+
 ## Deliberately not here
 
 `OUTSTANDING.md`, and the method paragraph in `docs/DESIGN.md`. The development history and the design

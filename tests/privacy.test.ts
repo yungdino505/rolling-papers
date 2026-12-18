@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
-import { hashes, loadBlocklist, ROOT, spellings, wordHash } from "./blocklist";
+import { expectedEntries, hashes, loadBlocklist, ROOT, spellings, wordHash } from "./blocklist";
 
 /** Directories that are build output, dependencies or scratch — never shipped, never scanned. */
 const SKIP = new Set([".git", "node_modules", "out", "dist", "vendor", ".bun", "coverage", ".cache"]);const MAX_BYTES = 2 * 1024 * 1024;
@@ -53,7 +53,9 @@ describe("nothing we would not publish", () => {
 const banned = loadBlocklist();
 
   test("the blocklist is hashes, not words", () => {
-    for (const entry of banned) expect(entry).toMatch(/^[0-9a-f]{16}$/);
+    // One assertion rather than one per entry: the expect() total is a number two people compare, and
+    // a per-entry loop makes it depend on how many hashes a clone happens to carry.
+    expect([...banned].every((entry) => /^[0-9a-f]{16}$/.test(entry))).toBe(true);
   });
 
   // An empty blocklist makes every test below it green while scanning nothing, so the size is a test
@@ -66,6 +68,16 @@ const banned = loadBlocklist();
         "privacy scan: 0 hashes loaded, nothing was checked. scripts/banned-terms.txt is a stub and " +
           "scripts/release-terms.local.txt is absent, so every file passed against an empty list. " +
           "Copy the real list in before trusting a green run here.",
+      );
+    }
+    // And the half a count can catch but a boolean cannot: a clone seeded from an older copy loads
+    // something, passes every test, and checks a shorter list than the repo has.
+    const expected = expectedEntries();
+    if (expected !== null && banned.size < expected) {
+      throw new Error(
+        `privacy scan: ${banned.size} of the ${expected} hashes the tracked stub declares are loaded, ` +
+          "so this clone is checking a smaller list than the repo has. Copy " +
+          "scripts/release-terms.local.txt from a seeded checkout.",
       );
     }
   });
