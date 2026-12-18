@@ -55,6 +55,15 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       continue
     fi
   fi
+
+  # Show exactly what is about to become public. The subject line is the part of a commit that is
+  # published forever, so it gets read here, on the way out, not after.
+  echo "pre-push: these commit messages are about to be public:"
+  if [ "$remote_sha" != "$ZERO" ]; then
+    git log --format="  %h %s" "$remote_sha..$local_sha"
+  else
+    git log --format="  %h %s" "$local_sha"
+  fi
 done
 
 exit "$status"
