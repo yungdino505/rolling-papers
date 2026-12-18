@@ -58,6 +58,15 @@
       .identity-label { font-family: var(--font-label); font-size: 0.72rem; text-transform: uppercase;
                         letter-spacing: 0.1em; color: var(--muted); }
       .identity-options { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; }
+      /* The credit line at the foot of the page. Off is grey and italic, on is roman and gold: the
+         shape changes with the colour, so the state survives a reader who cannot see either, and
+         the words never change under it. */
+      .made-with { background: none; border: 0; padding: 0; box-shadow: none; cursor: pointer;
+                   font-family: var(--font-label); font-size: 0.78rem; letter-spacing: 0.04em;
+                   color: var(--muted); font-style: italic; }
+      .made-with[aria-pressed="true"] { color: var(--foil); font-style: normal; }
+      .made-with:hover, .made-with:focus-visible { text-decoration: underline; }
+
       /* The label and its two actions are one row; the key's own line is the next, always. Otherwise
          the note and the buttons decide the wrapping between them and the bar reads as scattered. */
       #identity-note { flex-basis: 100%; }
@@ -389,6 +398,14 @@
 
       <p class="meta" id="about"></p>
 
+      <!-- The only switch that is about the app rather than about the post. A credit line, so it
+           sits here rather than in an event card: it applies to everything published from now on,
+           not to this note. -->
+      <p class="meta" id="made-with-row" style="margin:0.35rem 0 0">
+        <button type="button" id="made-with" class="made-with" aria-pressed="false"
+                title="your key's own word about the tool it used, not proof the app wrote it.">made with Rolling Papers</button>
+      </p>
+
       <h2>Published</h2>
       <table>
         <thead><tr><th>Event</th><th>Account</th><th>Relays</th><th></th></tr></thead>
@@ -599,6 +616,14 @@
        * different key selected, a rename, a removal — it describes a moment that is over, and
        * leaving it up reads as a claim about what is selected now.
        */
+      /**
+       * The credit line's state. The words never change: `aria-pressed` carries it for a reader who
+       * cannot see grey-italic versus roman-gold, and the stylesheet carries it for one who can.
+       */
+      function paintMadeWith(on) {
+        document.getElementById("made-with").setAttribute("aria-pressed", String(on === true));
+      }
+
       function clearStatus() {
         statusEl.hidden = true;
         statusEl.innerHTML = "";
@@ -1460,6 +1485,9 @@
             // while the bar says otherwise.
             ? "Two signing keys are paired — the switch in the bar picks which one publishes."
             : `Publishing as “${setup.identities[0].label || setup.identities[0].name}” — signing key ${shortNpub(setup.identities[0].npub)}`;
+        // Read here rather than in a second call: the switch must not show one thing while the
+        // config says another.
+        paintMadeWith(setup.madeWith === true);
         document.getElementById("setup-pair-row").hidden = Boolean(setup.hasIdentity);
         // The role question is a first-run question. An install that already has a key answers it
         // in the bar, where the next pairing happens; asking again here would be a fork with
@@ -1990,6 +2018,24 @@
           document.getElementById("setup-search-go")?.addEventListener("click", doSearch);
         document.getElementById("setup-search-term")?.addEventListener("keydown", (e) => {
           if (e.key === "Enter") { e.preventDefault(); doSearch(); }
+        });
+
+        document.getElementById("made-with").addEventListener("click", async () => {
+          const button = document.getElementById("made-with");
+          const on = button.getAttribute("aria-pressed") !== "true";
+          const res = await writeFetch("/api/settings/made-with", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ on }),
+          });
+          if (!res.ok) {
+            showStatus("Could not save that setting: " + res.status, false);
+            return;
+          }
+          paintMadeWith(on);
+          // The preview is the promise about what will be signed, so it follows the switch rather
+          // than waiting for the next keystroke.
+          renderPreviewSoon();
         });
 
         document.getElementById("setup-pair")?.addEventListener("click", startPairing);

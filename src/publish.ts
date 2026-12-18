@@ -6,7 +6,7 @@
 //
 // `runner` is injected everywhere so a test can prove a bad bundle never starts a process.
 
-import { prepareBundle, type Bundle, type BundleDraft, type FieldError, type Lane } from "./lane";
+import { prepareBundle, withMadeWith, type Bundle, type BundleDraft, type FieldError, type Lane } from "./lane";
 import { runAmy, type AmyResult } from "./amyRunner";
 import { checkEvent, describeCheck } from "./verify";
 
@@ -28,6 +28,8 @@ export interface PublishOptions {
   relays: string[];
   /** Global flags for amy, e.g. ["--secret-backend", "ncryptsec"]. */
   flags?: string[];
+  /** The standing "made with Rolling Papers" setting, read at prepare time. Off when absent. */
+  madeWith?: boolean;
 }
 
 export interface EventResult {
@@ -150,7 +152,7 @@ export async function signEvent(
  * report per event per relay. A partial publish is a real outcome, not an exception.
  */
 export async function publishBundle(opts: PublishOptions, runner: Runner = runAmy): Promise<BundleOutcome> {
-  const prepared = prepareBundle(opts.lane, opts.bundle, opts.pubkeyHex);
+  const prepared = prepareBundle(opts.lane, withMadeWith(opts.bundle, opts.madeWith === true), opts.pubkeyHex);
   if (!prepared.ok) return { ok: false, errors: prepared.errors, prepared, results: [] };
 
   // Phase 1 — sign everything. Nothing reaches a relay until every included event has a

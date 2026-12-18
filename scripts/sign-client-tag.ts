@@ -1,7 +1,8 @@
 // T7 — the client tag through the real signing path.
 //
-// Acceptance for the NIP-89 client tag: with its switch on, every event kind in a bundle signs
-// with `["client", "Rolling Papers"]` attached, and with it off none of them does. The point of
+// Acceptance for the NIP-89 client tag: with the standing setting on, every event kind in a bundle
+// signs with `["client", "Rolling Papers"]` attached; with it off, none does — including a draft
+// that recorded the older per-post switch as on. The point of
 // doing it here rather than in a unit test is the boundary: `binmy.bat` re-parses its arguments
 // through cmd.exe and mangles `--tags` JSON, so a test that stops at the tag object passes over a
 // publish that loses it. This goes through `signEvent`, which is the app's own path to the bundled
@@ -10,7 +11,7 @@
 // Offline: nothing is published (signEvent signs only, relays are not used), and the account is the
 // throwaway the other scripts use (`--account fixture-test`, plaintext backend), never the
 // publishing key. Run: bun run sign-client-tag
-import { podcastEpisode, merchListing, prepareBundle, type BundleDraft } from "../src/lane";
+import { podcastEpisode, merchListing, prepareBundle, withMadeWith, type BundleDraft } from "../src/lane";
 import { signEvent } from "../src/publish";
 import { runAmy, AMY_VERSION } from "../src/amyRunner";
 
@@ -43,8 +44,8 @@ const cases: Array<{ lane: typeof podcastEpisode | typeof merchListing; draft: B
     draft: {
       context,
       events: {
-        article: { enabled: true, attach: true, toggles: { client: true }, fields: { title: "Fixture notes", body: "Fixture body for the client tag check." } },
-        note: { enabled: true, attach: true, toggles: { client: true }, fields: { body: "Fixture note for the client tag check." } },
+        article: { enabled: true, attach: true, fields: { title: "Fixture notes", body: "Fixture body for the client tag check." } },
+        note: { enabled: true, attach: true, fields: { body: "Fixture note for the client tag check." } },
       },
     },
   },
@@ -56,10 +57,9 @@ const cases: Array<{ lane: typeof podcastEpisode | typeof merchListing; draft: B
         listing: {
           enabled: true,
           attach: false,
-          toggles: { client: true },
           fields: { title: "Fixture chair", slug: "fixture-chair", body: "A fixture, not for sale.", images: "https://example.com/a.jpg", price: "25", currency: "USD", categories: "fixture", status: "active" },
         },
-        announcement: { enabled: true, attach: true, toggles: { client: true }, fields: { body: "Fixture announcement for the client tag check." } },
+        announcement: { enabled: true, attach: true, fields: { body: "Fixture announcement for the client tag check." } },
       },
     },
   },
@@ -67,7 +67,7 @@ const cases: Array<{ lane: typeof podcastEpisode | typeof merchListing; draft: B
 
 let failures = 0;
 for (const { lane, draft } of cases) {
-  const built = prepareBundle(lane, draft, hex);
+  const built = prepareBundle(lane, withMadeWith(draft, true), hex);
   if (built.errors.length) {
     console.error("prepare failed", lane.id, built.errors);
     failures++;
@@ -75,7 +75,7 @@ for (const { lane, draft } of cases) {
   }
   for (const ev of built.events) {
     const signed = await signEvent(
-      { lane, bundle: draft, account: ACCOUNT, pubkeyHex: hex, relays: [], flags },
+      { lane, bundle: draft, account: ACCOUNT, pubkeyHex: hex, relays: [], flags, madeWith: true },
       ev,
     );
     if (!signed.ok || !signed.event) {
@@ -95,19 +95,23 @@ for (const { lane, draft } of cases) {
   }
 }
 
-// And the other direction: the same bundle with the switch off signs no client tag at all.
+// And the other direction, on the harder input: a draft that recorded the old per-post switch as
+// ON, published with the standing setting off. The setting decides, so the tag must not appear.
 const offDraft: BundleDraft = {
   context,
-  events: { article: { enabled: true, attach: true, toggles: { client: false }, fields: { title: "Fixture notes", body: "Fixture body for the client tag check." } } },
+  events: {
+    article: { enabled: true, attach: true, toggles: { client: true }, fields: { title: "Fixture notes", body: "Fixture body for the client tag check." } },
+    note: { enabled: true, attach: true, fields: { body: "Fixture note for the client tag check." } },
+  },
 };
-const offBuilt = prepareBundle(podcastEpisode, offDraft, hex);
+const offBuilt = prepareBundle(podcastEpisode, withMadeWith(offDraft, false), hex);
 const offSigned = await signEvent(
-  { lane: podcastEpisode, bundle: offDraft, account: ACCOUNT, pubkeyHex: hex, relays: [], flags },
+  { lane: podcastEpisode, bundle: offDraft, account: ACCOUNT, pubkeyHex: hex, relays: [], flags, madeWith: false },
   offBuilt.events[0]!,
 );
 const offTags = (offSigned.event?.tags ?? []) as string[][];
 const offHas = offTags.some((t) => t[0] === "client");
-console.log(`${offHas ? "FAIL" : "PASS"} switch off · client tags ${offHas ? "present" : "absent"}`);
+console.log(`${offHas ? "FAIL" : "PASS"} setting off, draft recorded it on · client tags ${offHas ? "present" : "absent"}`);
 if (offHas || !offSigned.ok) failures++;
 
 console.log(failures === 0 ? "\nALL PASS — tag signed by the real amy, verified, absent when off" : `\n${failures} FAILED`);

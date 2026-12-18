@@ -38,6 +38,11 @@
   --btn-bg: #1a1a1a;
   --btn-ink: #ffffff;
   --shadow: none;
+  /* The masthead's foil, for the one credit line at the foot of the page. Its own token on
+     purpose: gold is the brand, and --accent is whatever colour each skin chose, so borrowing it
+     would make the credit red, blue or black depending on the theme. Defined once, inherited by
+     every theme, because the foil is the same gold on all of them. */
+  --foil: #c9a227;
 }
 
 /* 1. Press Room — warm paper, editorial serif, hairline rules. */

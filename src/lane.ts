@@ -212,18 +212,6 @@ const clientTag: LaneTag = {
   plain: "says it went out through Rolling Papers",
 };
 
-/**
- * One switch, repeated on every event that can publish: a bundle carries the tag on each event or
- * on none, and the person decides per event, the way every other switch here works.
- */
-const clientToggle: LaneToggle = {
-  id: "client",
-  label: "carries the app's name",
-  defaultOn: false,
-  hint:
-    "On: the event says `client: Rolling Papers`, drawn only by clients that read NIP-89, which none on this machine do. It is your key's own word about the tool it used, not proof the app wrote it.",
-};
-
 export const podcastEpisode: Lane = {
   id: "podcast-episode",
   title: "Podcast episode",
@@ -285,7 +273,6 @@ export const podcastEpisode: Lane = {
             "the article's permanent identity — publishing again with the same key rewrites this article instead of making a second one",
         },
       ],
-      toggles: [clientToggle],
       tags: [
         {
           tag: "d",
@@ -357,7 +344,6 @@ export const podcastEpisode: Lane = {
           hint:
             "On: the note carries the episode's page, so a timeline draws a card above your text and Fountain files it under the episode. Off is Spooky Mode: the note reads as a standalone post, while Fountain still files it under the episode.",
         },
-        clientToggle,
       ],
       tags: [
         { tag: "t", field: "topics", repeat: true, required: false, plain: "topics: {topics}" },
@@ -534,6 +520,29 @@ export interface Bundle {
  * Validate a bundle and render every event's tags. `pubkeyHex` is the publisher, needed only
  * so a note can carry the article's address.
  */
+/**
+ * The bundle with the standing "made with Rolling Papers" setting applied to every event's switches.
+ *
+ * The client tag is a setting, not a per-post choice, so it is decided here at prepare time rather
+ * than stored in a draft: a draft that recorded it would be a fact about that draft, and the first
+ * time the setting was flipped every saved one would disagree with it. The copy is deliberate — the
+ * caller keeps the draft it loaded, and nothing writes the switch back into it.
+ *
+ * Both values are injected, not just `true`: a draft saved while the setting was on carries
+ * `client: false` here the moment it is turned off, which is what makes the stored value irrelevant.
+ */
+export function withMadeWith(bundle: BundleDraft, on: boolean): BundleDraft {
+  return {
+    ...bundle,
+    events: Object.fromEntries(
+      Object.entries(bundle.events).map(([id, event]) => [
+        id,
+        { ...event, toggles: { ...(event.toggles ?? {}), client: on } },
+      ]),
+    ),
+  };
+}
+
 export function prepareBundle(
   lane: Lane,
   bundle: BundleDraft,
@@ -602,6 +611,13 @@ export function prepareBundle(
     const switches: Record<string, boolean> = Object.fromEntries(
       (spec.toggles ?? []).map((t) => [t.id, draft.toggles?.[t.id] ?? t.defaultOn]),
     );
+    // A switch the caller supplies and the lane does not declare is taken as given. That is how a
+    // standing setting reaches a rule gated with `when` without the lane carrying a row for it: the
+    // lane declares the switches the page offers, and a setting is not one of those. An id no rule
+    // names stays inert.
+    for (const [id, value] of Object.entries(draft.toggles ?? {})) {
+      if (!(id in switches)) switches[id] = value === true;
+    }
 
     const eventErrors: FieldError[] = [];
     if (draft.enabled) {
@@ -832,7 +848,7 @@ export const merchListing: Lane = {
       defaultOn: true,
       order: 10,
       attachDefault: false,
-      toggles: [{ id: "shopstr", label: "also list on Shopstr", defaultOn: false }, clientToggle],
+      toggles: [{ id: "shopstr", label: "also list on Shopstr", defaultOn: false }],
       fields: [
         { key: "title", label: "Item name", kind: "text", required: true, maxLength: 120 },
         {
@@ -950,7 +966,6 @@ export const merchListing: Lane = {
         },
       ],
       reference: { target: "listing", label: "shows with the listing", defaultOn: true, tag: "a" },
-      toggles: [clientToggle],
       tags: [
         {
           tag: "i",

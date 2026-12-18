@@ -53,6 +53,14 @@ export interface Settings {
   defaultLane?: string;
   /** True when the person said they do not publish a podcast, so no feed is expected. */
   feedSkipped?: boolean;
+  /**
+   * "made with Rolling Papers": a NIP-89 client tag on everything published from now on.
+   *
+   * A standing setting rather than a per-post switch, because that is what it reads as at the
+   * bottom of the page: a credit line about the tool, not a choice about this note. Absent means
+   * off, which is what every config written before it says.
+   */
+  madeWith?: boolean;
 }
 
 /** The relays a fresh install falls back to when the publisher has no list. */
@@ -85,6 +93,7 @@ export function loadSettings(): Settings {
     relays: envRelays ?? stored.relays ?? [...DEFAULT_RELAYS],
     defaultLane: stored.defaultLane,
     feedSkipped: stored.feedSkipped,
+    madeWith: stored.madeWith,
   };
   return cache;
 }

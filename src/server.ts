@@ -26,7 +26,7 @@ import fellRoman from "../public/im-fell-english.woff2" with { type: "file" };
 import fellItalic from "../public/im-fell-english-italic.woff2" with { type: "file" };
 import cannonPng from "../public/cannon.png" with { type: "file" };
 import wispPng from "../public/wisp.png" with { type: "file" };
-import { prepareBundle, type BundleDraft } from "./lane";
+import { prepareBundle, withMadeWith, type BundleDraft } from "./lane";
 import { laneFor, lanes } from "./config";
 import {
   addIdentity,
@@ -116,6 +116,11 @@ function originAllowed(origin: string | null, host: string | null): boolean {
 /** A role from a request body, or undefined: the three words are the whole vocabulary. */
 function asRole(raw: string | undefined): IdentityRole | undefined {
   return raw === "host" || raw === "show" || raw === "both" ? raw : undefined;
+}
+
+/** The standing setting, read where it is used rather than captured once at boot. */
+function madeWith(): boolean {
+  return loadSettings().madeWith === true;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -319,6 +324,7 @@ export function createApp(options: AppOptions = {}) {
           ...state,
           feedUrl: settings.feedUrl,
           feedSkipped: settings.feedSkipped === true,
+          madeWith: settings.madeWith === true,
           show,
           identities: list.map((i) => ({ id: i.id, name: i.name, npub: i.npub, role: i.role, label: labels.get(i.id) ?? i.name })),
         });
@@ -356,6 +362,17 @@ export function createApp(options: AppOptions = {}) {
         } catch (err) {
           return json({ ok: false, errors: [{ where: "search", message: String(err) }] }, 502);
         }
+      }
+
+      // The one setting that is about the app rather than about the post, so it lives in the
+      // config beside the feed and applies to whatever is published next.
+      if (path === "/api/settings/made-with" && req.method === "POST") {
+        const body = (await readJson<{ on?: boolean }>(req)) ?? {};
+        if (typeof body.on !== "boolean") {
+          return json({ ok: false, error: "bad_value", detail: "on must be true or false" }, 400);
+        }
+        saveSettings({ madeWith: body.on });
+        return json({ ok: true, madeWith: body.on });
       }
 
       if (path === "/api/setup/feed" && req.method === "POST") {
@@ -545,7 +562,7 @@ export function createApp(options: AppOptions = {}) {
         } catch (err) {
           return json({ ok: false, errors: [{ where: "identity", message: String(err) }] }, 502);
         }
-        const prepared = prepareBundle(laneFor(body.lane ?? DEFAULT_LANE), body.bundle, hex);
+        const prepared = prepareBundle(laneFor(body.lane ?? DEFAULT_LANE), withMadeWith(body.bundle, madeWith()), hex);
         return json({
           ok: prepared.ok,
           errors: prepared.errors,
@@ -571,7 +588,7 @@ export function createApp(options: AppOptions = {}) {
           }
 
           const lane = laneFor(body.lane ?? DEFAULT_LANE);
-          const prepared = prepareBundle(lane, body.bundle, hex);
+          const prepared = prepareBundle(lane, withMadeWith(body.bundle, madeWith()), hex);
           if (!prepared.ok) return json({ ok: false, errors: prepared.errors }, 400);
 
           const row = saveDraft(db, {
@@ -601,7 +618,7 @@ export function createApp(options: AppOptions = {}) {
         } catch {
           hex = "";
         }
-        const prepared = prepareBundle(laneFor(row.lane), row.fields as unknown as BundleDraft, hex);
+        const prepared = prepareBundle(laneFor(row.lane), withMadeWith(row.fields as unknown as BundleDraft, madeWith()), hex);
         return json({
           ok: prepared.ok,
           errors: prepared.errors,
@@ -655,6 +672,7 @@ export function createApp(options: AppOptions = {}) {
             pubkeyHex: hex,
             relays,
             flags: identity.account === "fixture-test" ? ["--secret-backend", "plaintext"] : undefined,
+            madeWith: madeWith(),
           },
           options.runner,
         );
