@@ -195,7 +195,7 @@ If you install amy yourself, that's the copy used: `AMY_ROOT`, then `vendor/amy/
 
 ```sh
 bun install
-bun test         # 142 tests
+bun test         # 156 tests
 bun run dev      # http://127.0.0.1:8787
 bun run dist     # release archives for linux-x64 and windows-x64
 sh scripts/verify-release.sh out/dist/*.tar.gz   # everything a published archive must pass, in one pass
@@ -218,6 +218,14 @@ thing being avoided. `sh scripts/verify-release.sh --help` for the rest.
 archive with the digest GitHub serves for that tag, by name and digest, in one small API request.
 That is the difference between "this file is sound" and "this is the file on the release" — and
 the second is the one that was wrong once.
+
+`sh scripts/audit-release.sh v1.0.6` asks the question a stranger can ask, later, with no archive:
+does the release page still agree with its own `SHA256SUMS.txt`? It reads the asset list from the API
+and the sums file from the release, compares them per tag, and exits 0 only when every archive the
+page serves is described and the digests match. Two reads, no build, no 180 MB download, so it runs
+from any machine. What a green does not mean is that the upload was the intended bytes: regenerate
+`SHA256SUMS.txt` from a bad upload and the page is coherent, wrong, and passes here. That question
+is the local gate's, on the built archive.
 
 **`bun run dist` carries no build time.** Member mtimes are pinned to the commit's own time and the
 members are sorted, so building the same commit twice on one machine gives identical archives: a
