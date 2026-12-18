@@ -61,6 +61,7 @@
       /* The label and its two actions are one row; the key's own line is the next, always. Otherwise
          the note and the buttons decide the wrapping between them and the bar reads as scattered. */
       #identity-note { flex-basis: 100%; }
+      #show-key-hint { flex-basis: 100%; }
       .identity-options button { border: 0; border-radius: 0; box-shadow: none; background: transparent;
                                  color: var(--ink); padding: 0.35rem 0.8rem; font-size: 0.85rem; }
       .identity-options button + button { border-left: 1px solid var(--rule); }
@@ -76,6 +77,15 @@
       .event-head .kind { font-family: var(--font-label); font-size: 0.72rem; color: var(--muted); letter-spacing: 0.08em; }
       .event-desc { color: var(--muted); font-size: 0.85rem; margin: 0.25rem 0 0; }
       .switches { display: flex; gap: 1.25rem; flex-wrap: wrap; margin-top: 0.7rem; }
+
+      /* A fork the person answers, rather than a blank they fill in: the options are visible at
+         once, so the choice is a choice and not a guess about what belongs in a text box. */
+      .choices { display: flex; flex-direction: column; gap: 0.4rem; }
+      .choice { display: flex; align-items: flex-start; gap: 0.5rem; font-weight: 400;
+                font-family: var(--font-body); text-transform: none; letter-spacing: 0;
+                font-size: 0.9rem; line-height: 1.35; }
+      .choice input { width: auto; margin: 0.2rem 0 0; flex: none; }
+      #setup-role-step .choice + .choice { margin-top: 0; }
       .switch { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; margin: 0; font-weight: 400;
                 font-family: var(--font-body); text-transform: none; letter-spacing: 0; }
       .switch input { width: auto; }
@@ -177,33 +187,38 @@
       <p class="meta" id="lane-meta"></p>
 
       <aside id="setup" hidden>
-        <strong id="setup-intro">Two questions before you start</strong>
+        <strong id="setup-intro">Before you start</strong>
         <p class="hint" id="setup-intro-hint" style="margin:0.35rem 0 0.9rem">
-          This app has no show baked in. Tell it which feed to read and which signer to publish with.
+          This app has no show baked in. Tell it which feed to read and which key publishes, then pair a signer.
         </p>
 
-        <div id="setup-name-step">
-          <!-- "What should this account be called?" with "e.g. My Show" invited a show's name
-               into a field that labels a key. The bar then puts that label right beside the npub,
-               and someone whose show and signing key are different things read the two as one
-               mismatched identity. So name the key, and say which of the two this is. -->
-          <label for="setup-name">What should this signing key be called?</label>
-          <input id="setup-name" type="text" placeholder="e.g. main key" />
-          <p class="hint" id="setup-name-result" style="margin:0.35rem 0 0">
-            Just the label on the switch — your npub is what clients see.
-          </p>
-          <p class="hint" style="margin:0.3rem 0 0">
-            A label for the key, not for the show: the show's name comes from its feed.
-          </p>
-        </div>
+        <!-- No name box. It used to ask "what should this signing key be called?" before pairing, and
+             the only thing anyone could answer with before their npub existed was their nostr name —
+             for a field that labels a key on this machine and never reaches a relay. The label now
+             comes from the publisher's own profile once the key is paired, and Rename in the bar is
+             the override. A question mark here would cost the same wrong answer again. -->
 
         <div id="setup-feed-step" style="margin-top:1rem">
-          <div id="setup-feed-controls">
+          <!-- Two answers, neither preselected: a podcast feed is not the default and skipping it is
+               not either. Saying "not yet" hides the controls rather than replacing them, so "Add a
+               podcast" can bring back exactly what was there. -->
+          <p class="hint" style="margin:0 0 0.45rem">Do you have a podcast?</p>
+          <div class="choices">
+            <label class="choice" for="setup-feed-yes">
+              <input type="radio" name="setup-podcast" id="setup-feed-yes" />
+              <span>Yes — it has an RSS feed</span>
+            </label>
+            <label class="choice" for="setup-feed-skip">
+              <input type="radio" name="setup-podcast" id="setup-feed-skip" />
+              <span>Not yet</span>
+            </label>
+          </div>
+
+          <div id="setup-feed-controls" hidden>
             <label for="setup-feed">Your podcast <span class="hint">— feed URL, website, or an episode link</span></label>
             <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap">
               <input id="setup-feed" type="text" placeholder="https://…/rss/… or your site" style="flex:1; min-width:18rem" />
               <button type="button" class="ghost" id="setup-feed-check">Find it</button>
-              <button type="button" class="ghost" id="setup-feed-skip">No podcast</button>
             </div>
             <p class="hint" id="setup-feed-result" style="margin:0.4rem 0 0"></p>
 
@@ -223,13 +238,30 @@
             </div>
           </div>
 
-          <!-- Saying "no podcast" is an answer, not a door that locks behind you. The controls are
-               hidden rather than replaced, so this button can bring back exactly what was there. -->
+          <!-- Saying "not yet" is an answer, not a door that locks behind you. -->
           <div id="setup-feed-skipped" hidden>
-            <p class="hint" style="margin:0">
+            <p class="hint" style="margin:0.5rem 0 0">
               No feed — notes and articles publish without episode ids.
               <button type="button" class="ghost" id="setup-feed-resume">Add a podcast</button>
             </p>
+          </div>
+        </div>
+
+        <div id="setup-role-step" style="margin-top:1.25rem">
+          <!-- The role is answered before the scan, and that ordering is the point: the signer's
+               approval prompt is composed at pair time, when there is no npub to read a profile
+               from, so the role is the only thing that can tell the two connections apart later.
+               Choosing two does not add a second QR here — the second key is paired from the bar. -->
+          <p class="hint" style="margin:0 0 0.45rem">Who publishes?</p>
+          <div class="choices">
+            <label class="choice" for="setup-role-one">
+              <input type="radio" name="setup-role" id="setup-role-one" checked />
+              <span><strong>One key for both</strong> — host and show posts go out from the same npub. Most shows do this.</span>
+            </label>
+            <label class="choice" for="setup-role-two">
+              <input type="radio" name="setup-role" id="setup-role-two" />
+              <span><strong>A host key and a show key</strong> — posts go out from whichever key you pick in the bar. Pair the second one whenever you're ready.</span>
+            </label>
           </div>
         </div>
 
@@ -262,6 +294,9 @@
              key it already holds — which is the refusal that sent one of them looking for a logout. -->
         <button type="button" class="ghost" id="pair-btn" style="margin-left:auto">Pair another signer</button>
         <span id="identity-note" class="hint"></span>
+        <!-- Only for an install that said it has two keys. It says what is still owed, not what to
+             press: the button beside it already says that. -->
+        <span id="show-key-hint" class="hint" hidden></span>
       </div>
 
       <aside id="amy-missing" class="fail" hidden>
@@ -277,20 +312,41 @@
       </aside>
 
       <aside id="pair-panel" hidden>
-        <div style="display:flex; gap:1.25rem; align-items:flex-start; flex-wrap:wrap">
-          <div id="pair-qr" style="background:#fff; padding:8px; border-radius:4px; line-height:0"></div>
-          <div style="flex:1; min-width:16rem">
-            <strong>Scan this with your signer</strong>
-            <p class="hint" id="pair-status" style="margin:0.4rem 0 0.8rem">starting…</p>
-            <p class="hint" style="margin:0 0 0.8rem">
-              Your signer holds the key — Amber, Clave, nsec.app, or anything else that speaks NIP-46. This machine only gets a connection that can ask it to sign.
-              It waits a few minutes for you to scan.
-            </p>
-            <label class="switch" style="margin:0 0 0.9rem">
-              <input type="checkbox" id="pair-trust">
-              <span>let your signer stop asking for each publish (pre-approve kinds 1, 30023, 30402)</span>
+        <!-- The choice, before anything is asked of the signer: the role is baked into the offer
+             amy makes, so it cannot be answered once the code exists. Only shown when there is a
+             real choice; the rest of the time the panel asks nothing and states the role later. -->
+        <div id="pair-role-step" hidden style="margin:0 0 1rem">
+          <strong id="pair-role-heading">Which key is this?</strong>
+          <div class="choices" id="pair-role-choice" style="margin-top:0.5rem" hidden>
+            <label class="choice" for="pair-role-host">
+              <input type="radio" name="pair-role" id="pair-role-host" checked />
+              <span>This is the host key</span>
             </label>
-            <button type="button" class="ghost" id="pair-cancel">Cancel</button>
+            <label class="choice" for="pair-role-show">
+              <input type="radio" name="pair-role" id="pair-role-show" />
+              <span>This is the show's key</span>
+            </label>
+          </div>
+          <p class="hint" id="pair-role-note" style="margin:0.5rem 0 0"></p>
+          <p style="margin:0.7rem 0 0"><button type="button" class="ghost" id="pair-go">Pair this key</button></p>
+        </div>
+
+        <p class="hint" id="pair-status" style="margin:0 0 0.8rem"></p>
+
+        <!-- The offer. Nothing in here exists until amy has printed one: a control, or a question,
+             before there is a code to scan reads as something the person has to answer first. -->
+        <div id="pair-offer" hidden>
+          <div style="display:flex; gap:1.25rem; align-items:flex-start; flex-wrap:wrap">
+            <div id="pair-qr" style="background:#fff; padding:8px; border-radius:4px; line-height:0"></div>
+            <div style="flex:1; min-width:16rem">
+              <strong>Scan this with your signer</strong>
+              <p class="hint" id="pair-role-line" style="margin:0.4rem 0 0.8rem"></p>
+              <p class="hint" id="pair-help" style="margin:0 0 0.8rem">
+                Your signer holds the key — Amber, Clave, nsec.app, or anything else that speaks NIP-46. This machine only gets a connection that can ask it to sign.
+                It waits a few minutes for you to scan.
+              </p>
+              <button type="button" class="ghost" id="pair-cancel">Cancel</button>
+            </div>
           </div>
         </div>
       </aside>
@@ -387,6 +443,8 @@
       let lanes = [];
       let laneId = null;
       let identities = [];
+      /** What the next pairing would be for, as the server worked it out. See `offeredRole`. */
+      let pairing = null;
       let selectedIdentity = null;
       let relaysShown = [];
       let currentId = null;
@@ -494,7 +552,9 @@
         }
 
         for (const identity of identities) {
-          const button = el("button", { type: "button", textContent: identity.name });
+          // `label` is the server's answer to "what do I print here": the stored name, plus the role
+          // when two keys share a name. The page never invents a suffix of its own.
+          const button = el("button", { type: "button", textContent: identity.label || identity.name });
           button.setAttribute("aria-pressed", String(identity.id === selectedIdentity?.id));
           button.addEventListener("click", () => {
             selectedIdentity = identity;
@@ -508,6 +568,27 @@
         renameBtn.hidden = !selectedIdentity;
         removeBtn.hidden = !selectedIdentity;
         paintIdentityNote();
+        paintShowKeyHint();
+      }
+
+      /**
+       * An install that answered "a host key and a show key" still owes the second one. Saying so
+       * is the whole difference between a fork that recorded an answer and a fork that set a trap:
+       * otherwise the bar has one button and no sign that a second key was ever expected.
+       */
+      /**
+       * One key paired and the other still owed. An install that answered "a host key and a show
+       * key" keeps saying so until it has both: a fork that records an answer and then says nothing
+       * is a fork that set a trap. Neither role, or both, has nothing to add.
+       */
+      function paintShowKeyHint() {
+        const hint = document.getElementById("show-key-hint");
+        if (!hint) return;
+        const owed = identities.length === 1 && (identities[0].role === "host" || identities[0].role === "show")
+          ? identities[0].role === "host" ? "show" : "host"
+          : null;
+        hint.hidden = owed === null;
+        hint.textContent = owed === null ? "" : `${owed === "show" ? "Show" : "Host"} key: not paired yet — pair it whenever you're ready.`;
       }
 
       /**
@@ -1121,31 +1202,129 @@
       }
 
       let pairTimer = null;
+
+      const ROLE_WORD = { host: "host", show: "show", both: "both" };
+
+      function twoKeysChosen() {
+        return document.getElementById("setup-role-two")?.checked === true;
+      }
+
+      /**
+       * Whether the panel has to ask which key this is.
+       *
+       * Yes on the first pairing of an install that said it has two keys, where there is a real
+       * choice and someone may want to publish from the show key straight away. Also yes on a
+       * single key from before roles: nothing says whether it is the host's, so defaulting the new
+       * key to the show's would assert it, and a wrong guess inverts both keys in the one place
+       * roles exist — the signer's connection list.
+       */
+      function wantsChooser() {
+        if (identities.length === 0) return twoKeysChosen();
+        return pairing?.kind === "role" && pairing.choosable === true;
+      }
+
+      /** Both roles are on marked keys. Nothing is left, and the pairing is refused by the server. */
+      function pairBlocked() {
+        return identities.length > 0 && pairing?.kind === "none" && pairing.why === "taken";
+      }
+
+      /** The role to send, or null for a key that deliberately carries none. */
+      function chosenRole() {
+        if (identities.length === 0) {
+          if (!twoKeysChosen()) return "both";
+          return document.getElementById("pair-role-show").checked ? "show" : "host";
+        }
+        if (!pairing) return null;
+        // Two keys with no marks: no role to give, and the pairing still goes ahead.
+        if (pairing.kind === "none") return null;
+        if (pairing.choosable) return document.getElementById("pair-role-show").checked ? "show" : "host";
+        return pairing.role;
+      }
+
+      /**
+       * Which key the code on screen is about.
+       *
+       * The signer's prompt carries the role too, but that prompt is on a phone after the scan —
+       * too late to be where someone notices they picked the wrong one. The chooser said it first
+       * when there was a choice; this is the line that is true either way.
+       */
+      function roleSentence(role) {
+        if (role === null) {
+          return "This key is added without a host or show label. Roles only label the switch, so it will sit beside your other key exactly as it is.";
+        }
+        if (role === "both") return "Host and show posts both go out from this key.";
+        const other = role === "host" ? "show" : "host";
+        if (identities.length === 0) return `This will be the ${ROLE_WORD[role]} key. The ${other} key can come later from the bar.`;
+        // A key from before roles carries no mark, and the same write labels it the other side.
+        // Saying it "is already paired" as that would assert something the config does not say —
+        // and if it were the other way round, both keys would land inverted.
+        const only = identities[0];
+        const placed = only.role === "host" || only.role === "show";
+        return placed
+          ? `Pairing the ${ROLE_WORD[role]} key. The ${other} key is already paired.`
+          : `Pairing the ${ROLE_WORD[role]} key. Your existing key will be labelled the ${other} key.`;
+      }
+
+      /** The pre-scan step: the choice, a reason there is none, or neither. */
+      function showRoleStep({ note, chooser, go }) {
+        document.getElementById("pair-role-step").hidden = false;
+        document.getElementById("pair-role-note").textContent = note;
+        document.getElementById("pair-role-choice").hidden = !chooser;
+        document.getElementById("pair-go").hidden = !go;
+        if (go) document.getElementById("pair-go").focus();
+      }
+
+      /**
+       * Open the panel. A choice is asked for before anything is asked of the signer, because the
+       * role is baked into the offer amy makes; without a choice the panel goes straight to the
+       * offer and shows nothing but the status until amy has printed one.
+       */
       async function startPairing() {
-        const panel = document.getElementById("pair-panel");
-        const status = document.getElementById("pair-status");
-        const qr = document.getElementById("pair-qr");
-        panel.hidden = false;
-        qr.innerHTML = "";
+        document.getElementById("pair-panel").hidden = false;
+        document.getElementById("pair-offer").hidden = true;
+        document.getElementById("pair-role-step").hidden = true;
+        document.getElementById("pair-status").textContent = "";
+        document.getElementById("pair-qr").innerHTML = "";
         // Forget what was drawn before: the "already shown" guard used to survive a second
         // attempt, so clearing the box and asking again left the panel with no code in it.
-        delete qr.dataset.uri;
+        delete document.getElementById("pair-qr").dataset.uri;
+
+        if (pairBlocked()) {
+          showRoleStep({
+            note: "Both keys are already paired — switch between them in the bar.",
+            chooser: false,
+            go: false,
+          });
+          return;
+        }
+        if (wantsChooser()) {
+          showRoleStep({ note: "", chooser: true, go: true });
+          return;
+        }
+        await beginPairing();
+      }
+
+      async function beginPairing() {
+        const status = document.getElementById("pair-status");
+        const role = chosenRole();
+        document.getElementById("pair-role-step").hidden = true;
+        document.getElementById("pair-offer").hidden = true;
+        document.getElementById("pair-role-line").textContent = roleSentence(role);
         status.textContent = "asking amy for an offer…";
 
         const res = await writeFetch("/api/pair", {
           method: "POST",
           headers: { "content-type": "application/json" },
+          // The role is left out rather than sent as null: the server decides from the config that
+          // exists, and an unmarked pairing is one it knows how to make.
           body: JSON.stringify({
             account: selectedIdentity?.account ?? "default",
-            // The signer shows this string in its approval prompt, so it has to be the name the
-            // person typed for this account — not a placeholder they would not recognise in
-            // their signer's list of connections.
-            name: (document.getElementById("setup-name")?.value ?? "").trim() || "Rolling Papers",
-            trusted: document.getElementById("pair-trust").checked,
+            ...(role ? { role } : {}),
           }),
         });
         if (!res.ok) {
-          status.textContent = "could not start pairing: " + (await res.text()).slice(0, 120);
+          const told = await res.json().catch(() => ({}));
+          status.textContent = told.detail ?? `could not start pairing (${res.status})`;
           return;
         }
         pollPairing();
@@ -1159,16 +1338,19 @@
         const qr = document.getElementById("pair-qr");
 
         if (state.status === "waiting") {
-          status.textContent = state.uri
-            ? "waiting for your signer to answer — scan the code, then approve."
-            : "asking amy for an offer…";
-          // A blank white square while amy starts looks like a broken QR, not a pending one.
-          if (!state.uri && !qr.dataset.uri) {
-            qr.innerHTML = '<p class="hint" style="margin:0;color:#333">asking amy…</p>';
+          // Nothing exists in the panel until there is a code. A control, or a question, above an
+          // empty white square reads as something the person is supposed to answer before amy has
+          // even asked their signer anything.
+          if (!state.uri) {
+            status.textContent = "asking amy for an offer…";
+            document.getElementById("pair-offer").hidden = true;
+            return;
           }
+          status.textContent = "waiting for your signer to answer — scan the code, then approve.";
+          document.getElementById("pair-offer").hidden = false;
           // Keyed on the offer itself, not on a flag set once: a second attempt is a different
           // offer, and the code has to be drawn again for it.
-          if (state.uri && qr.dataset.uri !== state.uri) {
+          if (qr.dataset.uri !== state.uri) {
             qr.innerHTML = `<img alt="pairing QR" width="240" height="240" src="/api/pair/qr?t=${Date.now()}">`;
             qr.dataset.uri = state.uri;
           }
@@ -1182,30 +1364,29 @@
           await loadIdentities();
           await loadSetup();
           await loadAbout();
-          // The panel's job is done. Leaving it up — with the QR gone and a pre-approve switch
-          // nobody can act on — reads as a step still to take.
+          // The panel's job is done. Leaving it up — with the QR gone and a switch nobody can act
+          // on — reads as a step still to take.
           document.getElementById("pair-panel").hidden = true;
+
+          // The name this whole change exists to pull in, from the list that was just refreshed.
+          // It used to print a truncated key alone and point at a switch that is above, not below.
+          const named = identities.find((i) => i.npub === state.npub);
+          const who = named?.label || named?.name || "My account";
+          const key = `<code>${shortNpub(state.npub ?? "your account")}</code>`;
+          // The same write may have moved the key that was already here — off `both`, or off
+          // unmarked now that its other half is known. Not a detail to change quietly.
+          const moved = state.assigned?.reRoled;
           showStatus(
-            `Paired as <code>${shortNpub(state.npub ?? "your account")}</code> — the identity switch is below.`,
+            moved
+              ? `Paired as “${who}” — ${key}. The key you already had is now the ${moved} key, and this one is the ${state.assigned?.role ?? "other"} key. The switch is in the bar at the top.`
+              : `Paired as “${who}” — ${key}. The switch is in the bar at the top.`,
             true,
           );
         } else if (state.status === "failed") {
           status.textContent = state.error || "pairing failed";
           qr.innerHTML = "";
+          document.getElementById("pair-offer").hidden = true;
         }
-      }
-
-      async function saveName() {
-        const input = document.getElementById("setup-name");
-        if (!input) return;
-        const name = input.value.trim();
-        if (!name) return;
-        await writeFetch("/api/setup/name", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ name }),
-        });
-        document.getElementById("setup-name-result").textContent = `Publishing as “${name}” once a signer is paired.`;
       }
 
       async function loadSetup() {
@@ -1216,20 +1397,21 @@
         const feedResult = document.getElementById("setup-feed-result");
         const identityResult = document.getElementById("setup-identity-result");
 
-        const nameInput = document.getElementById("setup-name");
-        if (nameInput) nameInput.value = setup.identityName ?? "";
-        // The label belongs to the *next* pairing. Asking someone who already has a signer what
-        // "this account" should be called reads as though theirs was forgotten.
-        document.getElementById("setup-name-step").hidden = setup.hasIdentity;
-
-        // Toggling two blocks rather than rewriting one: the feed controls are what "Add a
+        // Toggling three blocks rather than rewriting one: the feed controls are what "Add a
         // podcast" needs to bring back, and markup that replaces itself cannot come back.
-        // Driven by `feedSkipped` alone. Testing `hasFeed` here was the bug: skipping and
-        // resuming are both "has an answer", so the resume click left this branch unrun and
-        // the controls stayed hidden — the button posted, and the screen never moved.
-        document.getElementById("setup-feed-controls").hidden = setup.feedSkipped;
-        document.getElementById("setup-feed-skipped").hidden = !setup.feedSkipped;
-        if (!setup.feedSkipped) {
+        // The fork is driven by the stored answer, never by `hasFeed`: skipping and resuming are
+        // both "has an answer", so testing the wrong one left the resume click with nothing to do.
+        // A fresh install has answered neither, and the radios say so by being unchecked.
+        const skipped = setup.feedSkipped === true;
+        // "Yes" is an answer in its own right, and it outlives a page load: someone who says yes
+        // and has not pasted the URL yet must come back to the box, not to a fork that forgot
+        // what they just said. Reading the radio before writing it is what makes that survive.
+        const answeredYes = Boolean(setup.feedUrl) || document.getElementById("setup-feed-yes").checked === true;
+        document.getElementById("setup-feed-controls").hidden = skipped || !answeredYes;
+        document.getElementById("setup-feed-skipped").hidden = !skipped;
+        document.getElementById("setup-feed-yes").checked = answeredYes && !skipped;
+        document.getElementById("setup-feed-skip").checked = skipped;
+        if (!skipped) {
           feedResult.textContent = setup.show
             ? `✓ ${setup.show.title} — ${setup.show.episodes} episodes`
             : setup.feedUrl
@@ -1246,19 +1428,23 @@
           ? "No podcast feed"
           : done
             ? "Your podcast feed"
-            : "Two questions before you start";
+            : "Before you start";
         document.getElementById("setup-intro-hint").textContent = setup.feedSkipped
           ? "Notes and articles still publish. Point it at a feed and the episode ids get filled in for you."
           : done
             ? "Point it at a feed and the episode ids get filled in for you — or leave it out and publish without them."
-            : "This app has no show baked in. Tell it which feed to read and which signer to publish with.";
+            : "This app has no show baked in. Tell it which feed to read and which key publishes, then pair a signer.";
 
         // Both branches, always. Writing only the "has identity" case left the panel saying
         // "Publishing as X" after a logout, with no way back to pairing until a restart.
         identityResult.textContent = setup.hasIdentity
-          ? `Publishing as “${setup.identities[0].name}” — signing key ${shortNpub(setup.identities[0].npub)}`
+          ? `Publishing as “${setup.identities[0].label || setup.identities[0].name}” — signing key ${shortNpub(setup.identities[0].npub)}`
           : "Then pair a signer.";
         document.getElementById("setup-pair-row").hidden = Boolean(setup.hasIdentity);
+        // The role question is a first-run question. An install that already has a key answers it
+        // in the bar, where the next pairing happens; asking again here would be a fork with
+        // nothing to do at the other end of it.
+        document.getElementById("setup-role-step").hidden = Boolean(setup.hasIdentity);
         return setup;
       }
 
@@ -1280,6 +1466,7 @@
         try {
           const data = await (await fetch("/api/identities")).json();
           identities = data.identities || [];
+          pairing = data.pairing ?? null;
           selectedIdentity = identities.find((i) => i.id === selectedIdentity?.id) ?? identities[0] ?? null;
           relaysShown = selectedIdentity?.relays || [];
           renderIdentities();
@@ -1655,10 +1842,16 @@
           );
         });
 
-        document.getElementById("setup-name")?.addEventListener("change", saveName);
+        // The fork is the answer, and each half does its own thing: "yes" only reveals the box,
+        // because there is nothing saved until a feed parses; "not yet" saves the skip, which is
+        // already reversible through "Add a podcast".
+        document.getElementById("setup-feed-yes")?.addEventListener("change", () => {
+          document.getElementById("setup-feed-controls").hidden = false;
+          document.getElementById("setup-feed-skipped").hidden = true;
+          document.getElementById("setup-feed")?.focus();
+        });
 
-        document.getElementById("setup-feed-skip")?.addEventListener("click", async () => {
-          await saveName();
+        document.getElementById("setup-feed-skip")?.addEventListener("change", async () => {
           const res = await writeFetch("/api/setup/feed", {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -1679,6 +1872,10 @@
             body: JSON.stringify({ skip: false }),
           });
           if (res.ok) {
+            // The fork moves with the answer, or the radios disagree with the screen beside them.
+            document.getElementById("setup-feed-yes").checked = true;
+            document.getElementById("setup-feed-controls").hidden = false;
+            document.getElementById("setup-feed-skipped").hidden = true;
             await loadSetup();
             document.getElementById("setup-feed")?.focus();
           }
@@ -1688,7 +1885,6 @@
           const input = document.getElementById("setup-feed").value.trim();
           const out = document.getElementById("setup-feed-result");
           out.textContent = "looking…";
-          await saveName();
           const res = await writeFetch("/api/setup/resolve", {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -1709,6 +1905,21 @@
           box.hidden = !box.hidden;
           document.getElementById("setup-search-term")?.focus();
         });
+
+        /**
+         * A search that ended in a chosen feed is finished. Left open, the box and the term sat
+         * under a feed box that was already filled, which reads as work still to do — and the term
+         * in it is about a show that has just been found. A failed pick leaves both alone, because
+         * that is exactly when someone wants to try the next hit.
+         */
+        function closeFeedSearch() {
+          const box = document.getElementById("setup-search-box");
+          if (box) box.hidden = true;
+          const term = document.getElementById("setup-search-term");
+          if (term) term.value = "";
+          const results = document.getElementById("setup-search-results");
+          if (results) results.innerHTML = "";
+        }
 
         const doSearch = async () => {
           const term = document.getElementById("setup-search-term").value.trim();
@@ -1738,7 +1949,6 @@
             const pick = el("button", { type: "button", className: "ghost", textContent: "Use this" });
             pick.addEventListener("click", async () => {
               document.getElementById("setup-feed").value = hit.feedUrl;
-              await saveName();
               const chosen = await writeFetch("/api/setup/feed", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
@@ -1749,7 +1959,7 @@
                 ? `✓ ${got.show.title} — ${got.show.episodes} episodes`
                 : (got.errors?.[0]?.message ?? "could not read that feed");
               if (chosen.ok) {
-                results.innerHTML = "";
+                closeFeedSearch();
                 await afterFeedChosen();
               }
             });
@@ -1763,10 +1973,16 @@
         });
 
         document.getElementById("setup-pair")?.addEventListener("click", startPairing);
+        // The pre-scan step's own button. The role is decided here, before amy is asked, because
+        // it is carried in the offer.
+        document.getElementById("pair-go").addEventListener("click", beginPairing);
+
         document.getElementById("pair-cancel").addEventListener("click", async () => {
           await writeFetch("/api/pair", { method: "DELETE" });
           if (pairTimer) { clearInterval(pairTimer); pairTimer = null; }
           document.getElementById("pair-panel").hidden = true;
+          document.getElementById("pair-offer").hidden = true;
+          document.getElementById("pair-role-step").hidden = true;
         });
         await loadSetup();
         await loadAbout();

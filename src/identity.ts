@@ -2,6 +2,8 @@
 // signed. amy's `decode` does the bech32 work; the result is cached per process.
 
 import { runAmy } from "./amyRunner";
+import { profileName } from "./profile";
+import { newIdentityId, type Identity, type IdentityRole } from "./settings";
 import type { Runner } from "./publish";
 
 const cache = new Map<string, string>();
@@ -27,4 +29,42 @@ export async function pubkeyHexFor(npub: string, runner: Runner = runAmy): Promi
 
 export function clearPubkeyCache(): void {
   cache.clear();
+}
+
+export interface PendingPairing {
+  npub: string;
+  account: string;
+  /**
+   * What the fork said, or null for a key that deliberately gets no role (two keys from a build
+   * before roles). Undefined means nobody was asked, and the position decides.
+   */
+  role?: IdentityRole | null;
+  /** The identities this install already has, for the id and the role default. */
+  existing: Identity[];
+  runner?: Runner;
+}
+
+/**
+ * The identity a finished pairing becomes.
+ *
+ * Three decisions, all in one place so they can be tested without a signer: the label arrives from
+ * the publisher's own kind 0 (never from a field someone had to fill in), the role comes from the
+ * pairing and defaults by position — the second key on an install is the show's — and the id is
+ * made unique. A failed or empty profile is "My account", not an error: the label is a label, and
+ * Rename is right there.
+ */
+export async function identityFromPairing(pairing: PendingPairing): Promise<Identity> {
+  const resolved = await profileName(pairing.npub, pairing.runner);
+  const name = resolved ?? "My account";
+  const role =
+    pairing.role === null
+      ? undefined
+      : (pairing.role ?? (pairing.existing.length === 0 ? "both" : "show"));
+  return {
+    id: newIdentityId(name, pairing.npub, pairing.existing),
+    name,
+    npub: pairing.npub,
+    account: pairing.account,
+    ...(role ? { role } : {}),
+  };
 }

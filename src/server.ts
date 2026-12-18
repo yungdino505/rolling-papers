@@ -29,16 +29,19 @@ import wispPng from "../public/wisp.png" with { type: "file" };
 import { prepareBundle, type BundleDraft } from "./lane";
 import { laneFor, lanes } from "./config";
 import {
-  accountName,
+  addIdentity,
+  displayLabels,
   loadSettings,
+  offeredRole,
   renameIdentity,
   saveSettings,
   setupState,
   upsertIdentity,
   type Identity,
+  type IdentityRole,
 } from "./settings";
 import { clearRelayCache, parseRelayTags, relaysFor, resolveRelays } from "./relays";
-import { pubkeyHexFor } from "./identity";
+import { identityFromPairing, pubkeyHexFor } from "./identity";
 import { publishBundle } from "./publish";
 import type { Runner } from "./publish";
 import { mergeRelayTargets, relayListTags, saveRelayList, validateRelayEntries } from "./relayList";
@@ -46,7 +49,7 @@ import { fetchFeed, type Feed } from "./feed";
 import { resolveInput, searchDirectory } from "./discover";
 import { createFeedCache } from "./feedCache";
 import { amyStatus, databasePath, dataDir, env } from "./paths";
-import { cancelPairing, accountSigner, logoffAccount, pairingQr, pairingState, startPairing } from "./pairing";
+import { cancelPairing, accountSigner, logoffAccount, pairingAccountName, pairingQr, pairingState, startPairing } from "./pairing";
 import { AMY_VERSION } from "./amyRunner";
 import {
   deleteDraft,
@@ -108,6 +111,11 @@ function originAllowed(origin: string | null, host: string | null): boolean {
   } catch {
     return false;
   }
+}
+
+/** A role from a request body, or undefined: the three words are the whole vocabulary. */
+function asRole(raw: string | undefined): IdentityRole | undefined {
+  return raw === "host" || raw === "show" || raw === "both" ? raw : undefined;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -202,36 +210,63 @@ export function createApp(options: AppOptions = {}) {
         if (req.method === "GET") {
           const state = pairingState();
           // A completed pairing is an identity: write it down once, when it lands.
-          if (state.status === "paired" && state.npub && !loadSettings().identities.some((i) => i.npub === state.npub)) {
-            const settings = loadSettings();
-            const name =
-              (settings.identityName ?? "").trim() ||
-              (settings.identities.length === 0 ? "My account" : `Account ${settings.identities.length + 1}`);
-            upsertIdentity({
-              id: accountName(name, state.npub),
-              name,
-              npub: state.npub,
-              account: state.account,
-            });
-            saveSettings({ identityName: undefined });
+          if (state.status === "paired" && state.npub && !identityList().some((i) => i.npub === state.npub)) {
+            // The config write is the durable half; a list that came in as options (tests) has no
+            // config of ours to rewrite, and rewriting one would touch somebody else's file.
+            if (!options.identities) {
+              const before = identityList();
+              const identity = await identityFromPairing({
+                npub: state.npub,
+                account: state.account,
+                role: state.role,
+                existing: before,
+                runner: options.runner,
+              });
+              const { reRoled } = addIdentity(before, identity);
+              upsertIdentity(identity);
+              // The same write may have moved the key that was already here — off `both`, or off
+              // unmarked now that its other half is known. Worth saying once, at the moment it
+              // happens, and not worth a second field in the config: the role is in the list.
+              return json({ ...state, assigned: { role: identity.role ?? null, reRoled: reRoled ?? null } });
+            }
           }
           return json(state);
         }
 
         if (req.method === "POST") {
           const body =
-            (await readJson<{ account?: string; name?: string; seconds?: number; trusted?: boolean }>(req)) ?? {};
+            (await readJson<{ account?: string; name?: string; role?: string; seconds?: number }>(req)) ?? {}
           const account = body.account ?? loadSettings().identities[0]?.account ?? "default";
           if (!/^[a-zA-Z0-9_-]{1,64}$/.test(account)) {
             return json({ error: "bad_account", detail: "account names are letters, digits, - and _" }, 400);
           }
+          // The role is decided here, not taken from the page. The first run's fork is the page's
+          // to answer, but everything after it is arithmetic: one key paired leaves exactly one
+          // role, so a stale page cannot ask for a second host key.
+          const list = identityList();
+          const asked = asRole(body.role);
+          const offer = offeredRole(list, asked === "host" || asked === "show", asked === "show" ? "show" : "host");
+          // Both roles on marked keys is the only refusal. Two keys from before roles pair fine and
+          // simply carry no mark, which is how they already worked.
+          if (offer.kind === "none" && offer.why === "taken") {
+            return json(
+              {
+                error: "no_role_left",
+                detail: "both keys are already paired — switch between them in the bar",
+              },
+              409,
+            );
+          }
+          // Null is a key that deliberately gets no role, and it is not the same as "nobody asked".
+          const role: IdentityRole | null = offer.kind === "role" ? offer.role : null;
           const state = await startPairing(
             {
               account,
-              name: body.name ?? "Rolling Papers",
+              // The signer's approval prompt is composed here, before an npub exists, so the role
+              // is the only thing that can say which of two keys this connection is.
+              name: pairingAccountName(role, body.name),
+              role,
               seconds: body.seconds ?? 300,
-              trusted: body.trusted === true,
-              kinds: [...new Set((options.lanes ?? lanes).flatMap((l) => l.events.map((e) => e.kind)))],
             },
             options.runner,
           );
@@ -269,7 +304,12 @@ export function createApp(options: AppOptions = {}) {
 
       if (req.method === "GET" && path === "/api/setup") {
         const settings = loadSettings();
-        const state = setupState(settings);
+        // The effective list, not the one on disk: what the panel says about a signer and what it
+        // offers to publish as have to be the same answer, and an identity removed in this process
+        // is gone from one and not the other if these read different places.
+        const list = identityList();
+        const state = setupState({ ...settings, identities: list });
+        const labels = displayLabels(list);
         let show: { title: string; episodes: number; podcastGuid: string } | null = null;
         if (settings.feedUrl) {
           const feed = options.feed !== undefined ? options.feed : await loadFeed(settings.feedUrl);
@@ -279,9 +319,8 @@ export function createApp(options: AppOptions = {}) {
           ...state,
           feedUrl: settings.feedUrl,
           feedSkipped: settings.feedSkipped === true,
-          identityName: settings.identityName ?? "",
           show,
-          identities: settings.identities.map((i) => ({ id: i.id, name: i.name, npub: i.npub })),
+          identities: list.map((i) => ({ id: i.id, name: i.name, npub: i.npub, role: i.role, label: labels.get(i.id) ?? i.name })),
         });
       }
 
@@ -353,14 +392,6 @@ export function createApp(options: AppOptions = {}) {
         return json({ ok: true, show: { title: feed.title, episodes: feed.episodes.length, podcastGuid: feed.podcastGuid } });
       }
 
-      if (path === "/api/setup/name" && req.method === "POST") {
-        const body = (await readJson<{ name?: string }>(req)) ?? {};
-        const name = (body.name ?? "").trim().slice(0, 60);
-        if (!name) return json({ ok: false, error: "bad_name" }, 400);
-        saveSettings({ identityName: name });
-        return json({ ok: true, name });
-      }
-
       // A name is a label on a key, not a key. Two identities sharing one label would make the
       // switch ambiguous, which is the one thing this bar exists to prevent at publish time.
       if (req.method === "POST" && path.startsWith("/api/identities/") && path.endsWith("/name")) {
@@ -386,6 +417,7 @@ export function createApp(options: AppOptions = {}) {
       }
 
       if (req.method === "GET" && path === "/api/identities") {        const out = [];
+        const labels = displayLabels(identityList());
         for (const identity of identityList()) {
           let relays: string[] = fallbackRelays();
           let fromPubkey = false;
@@ -401,15 +433,19 @@ export function createApp(options: AppOptions = {}) {
           out.push({
             id: identity.id,
             name: identity.name,
+            // What the switch prints. The stored name is unsuffixed; two keys with the same name
+            // get the word that tells them apart, and only where two names collide.
+            label: labels.get(identity.id) ?? identity.name,
             npub: identity.npub,
             account: identity.account,
+            role: identity.role,
             note: identity.note,
             relays,
             relaysFromPubkey: fromPubkey,
             unavailable,
           });
         }
-        return json({ identities: out });
+        return json({ identities: out, pairing: offeredRole(identityList(), false) });
       }
 
       // Forgetting an identity here is not revoking anything by itself: the key lives in the

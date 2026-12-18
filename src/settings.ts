@@ -11,17 +11,33 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataDir, env } from "./paths";
 
+/**
+ * What this key is for. Two keys on one install is the only case that has one: a host key and the
+ * show's key. `both` is the ordinary install, where one npub publishes everything.
+ *
+ * It is recorded, never enforced — the bar still decides who publishes a given post. Its two jobs
+ * are the signer's approval prompt, which is composed before an npub exists to read a profile from,
+ * and telling two identically-named keys apart in the switch.
+ */
+export type IdentityRole = "host" | "show" | "both";
+
 export interface Identity {
   id: string;
   /**
    * Shown on the switch. A label on the key, changeable at any time, and never the key itself —
    * which is why a show's name typed here can look like a mismatch beside the npub.
+   *
+   * It is filled once, when the identity is created: from the publisher's own kind 0, or from
+   * "My account" when there is no profile to read. After that it is only ever changed by a rename,
+   * so a resolve can never overwrite a label its owner chose.
    */
   name: string;
   /** The publisher. Its NIP-65 list decides where events go. */
   npub: string;
   /** The amy account that holds (or bunkers) the key for this npub. */
   account: string;
+  /** What this key is for, when the install said. Absent on every config written before roles. */
+  role?: IdentityRole;
   /** Why this identity might not be usable yet. */
   note?: string;
 }
@@ -37,8 +53,6 @@ export interface Settings {
   defaultLane?: string;
   /** True when the person said they do not publish a podcast, so no feed is expected. */
   feedSkipped?: boolean;
-  /** What to call the identity created by the next pairing. */
-  identityName?: string;
 }
 
 /** The relays a fresh install falls back to when the publisher has no list. */
@@ -71,7 +85,6 @@ export function loadSettings(): Settings {
     relays: envRelays ?? stored.relays ?? [...DEFAULT_RELAYS],
     defaultLane: stored.defaultLane,
     feedSkipped: stored.feedSkipped,
-    identityName: stored.identityName,
   };
   return cache;
 }
@@ -116,17 +129,143 @@ export function accountName(name: string, npub: string): string {
   return slug || `id-${npub.slice(5, 13)}`;
 }
 
-/** Add or replace an identity, keyed by npub. */
-export function upsertIdentity(identity: Identity): Settings {
-  const settings = loadSettings();
-  const others = settings.identities.filter((i) => i.npub !== identity.npub);
-  return saveSettings({ identities: [...others, identity] });
+/**
+ * The id for a new identity: a slug of its label, and the end of its key when that slug is taken.
+ *
+ * The slug alone is not unique, and the profile default makes a collision ordinary rather than
+ * unlikely: two keys that both fall back to "My account" both slug to `my-account`, and one id for
+ * two keys is a draft that cannot say which of them it was written for. The npub tail is stable,
+ * so the second one keeps its id across restarts.
+ */
+export function newIdentityId(name: string, npub: string, existing: Identity[]): string {
+  const base = accountName(name, npub);
+  const taken = new Set(existing.map((i) => i.id));
+  if (!taken.has(base)) return base;
+  const fromKey = `${base}-${npub.slice(-6)}`;
+  if (!taken.has(fromKey)) return fromKey;
+  for (let n = 2; n < 100; n++) {
+    if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+  }
+  return fromKey;
 }
 
 /**
- * Change what an identity is called, and nothing else. The id is what drafts record and what a
- * publish is filed under, so it stays exactly as it was: a rename can never point a saved draft
- * at a different key. Returns undefined when there is no such identity.
+ * What to print on each identity in the switch.
+ *
+ * Two keys can resolve to the same label — a show key with no profile at all, or two profiles with
+ * the same name — and two identical buttons make the switch useless. The stored label is never
+ * suffixed; this is presentation, worked out on every read, so renaming one key clears the other's
+ * suffix. Where the two roles are told apart, the role is the word that disambiguates; where they
+ * are not (a config from before roles existed), the key itself is the only honest distinguisher.
+ */
+export function displayLabels(identities: Identity[]): Map<string, string> {
+  const labels = new Map<string, string>();
+  const byName = new Map<string, Identity[]>();
+  for (const identity of identities) byName.set(identity.name, [...(byName.get(identity.name) ?? []), identity]);
+
+  for (const [name, group] of byName) {
+    if (group.length === 1) {
+      labels.set(group[0]!.id, name);
+      continue;
+    }
+    const rolesTellThemApart =
+      group.every((i) => Boolean(i.role)) && new Set(group.map((i) => i.role)).size === group.length;
+    for (const identity of group) {
+      labels.set(
+        identity.id,
+        rolesTellThemApart ? `${name} (${identity.role})` : `${name} (${identity.npub.slice(0, 9)}\u2026${identity.npub.slice(-4)})`,
+      );
+    }
+  }
+  return labels;
+}
+
+/**
+ * What the next pairing would be for, given what this install already has.
+ *
+ * Two keys is the only configuration that has a role, and this is the function that stops the same
+ * role being paired twice: with one key already paired there is exactly one answer left, so the
+ * page states it instead of asking a question with one option.
+ *
+ * Two situations have no role to give, and they are not the same thing. `taken` is both roles
+ * already on marked keys: nothing left, and the page says so. `unmarked` is two or more keys from
+ * a build before roles, where nothing says which is which — guessing could pin a third key to a
+ * role that already exists, so the pairing goes ahead with no mark at all. Roles only label the
+ * switch, so an unmarked key is a working key, and refusing it would break a bar that worked.
+ */
+export type RoleOffer =
+  | { kind: "role"; role: IdentityRole; /** True when the person can still choose which key this is. */ choosable: boolean }
+  | { kind: "none"; why: "taken" | "unmarked" };
+
+export function offeredRole(
+  existing: Identity[],
+  wantsTwoKeys: boolean,
+  picked: IdentityRole = "host",
+): RoleOffer {
+  // Anything that is not "show" is the host's: the fork has two answers, not four.
+  const chosen: IdentityRole = picked === "show" ? "show" : "host";
+
+  if (existing.length === 0) {
+    return wantsTwoKeys ? { kind: "role", role: chosen, choosable: true } : { kind: "role", role: "both", choosable: false };
+  }
+
+  const marked = new Set(existing.map((i) => i.role).filter((role): role is IdentityRole => Boolean(role)));
+  if (marked.has("host") && marked.has("show")) return { kind: "none", why: "taken" };
+  if (marked.has("host")) return { kind: "role", role: "show", choosable: false };
+  if (marked.has("show")) return { kind: "role", role: "host", choosable: false };
+  // Two or more keys and no marks at all: nothing here says which one is which.
+  if (existing.length > 1) return { kind: "none", why: "unmarked" };
+
+  const only = existing[0]!;
+  // `both` stops being true the moment a second key exists, and the new one is the show's — the
+  // owner's ruling, and the only reading under which "one key for both" is a real answer.
+  if (only.role === "both") return { kind: "role", role: "show", choosable: false };
+
+  // One key from a build before roles, and it could be either. Defaulting to the show's would
+  // assert their existing key is the host; if it is not, both keys land inverted, and the wrong
+  // word is then what their signer lists. So the new key's role is their answer, and `addIdentity`
+  // gives the old one the other.
+  return { kind: "role", role: chosen, choosable: true };
+}
+
+/**
+ * The list with a new identity in it, and the one fact that follows from adding one.
+ *
+ * `both` means "this key publishes everything", which stops being true the moment a second key
+ * exists; an unmarked key from before roles is in the same position, with the added complication
+ * that nothing says which side it is on. Both are solved the same way once the new key's role is
+ * known: the old one takes the other side. `reRoled` says which side that was, so the bar can say
+ * it once instead of a role changing quietly under a label nobody re-read.
+ */
+export function addIdentity(
+  identities: Identity[],
+  added: Identity,
+): { list: Identity[]; reRoled?: IdentityRole } {
+  const others = identities.filter((i) => i.npub !== added.npub);
+  const list = [...others, added];
+  const first = others[0];
+
+  // Only a marked new key can place an old one. Two unmarked keys stay unmarked: there is no
+  // second fact to work from, and inventing one is how a pair comes out inverted.
+  if (list.length !== 2 || !first) return { list };
+  if (added.role !== "host" && added.role !== "show") return { list };
+  if (first.role === "host" || first.role === "show") return { list };
+
+  const complement: IdentityRole = added.role === "show" ? "host" : "show";
+  return { list: [{ ...first, role: complement }, added], reRoled: complement };
+}
+
+/** Add or replace an identity, keyed by npub. */
+export function upsertIdentity(identity: Identity): Settings {
+  const settings = loadSettings();
+  return saveSettings({ identities: addIdentity(settings.identities, identity).list });
+}
+
+/**
+ * Change what an identity is called, and nothing else. The id is what a draft records, so it stays
+ * exactly as it was: a rename can never point a saved draft at a different key. A publish is filed
+ * under the npub it went out from and the draft it came from, and neither of those is the label.
+ * Returns undefined when there is no such identity.
  */
 export function renameIdentity(id: string, name: string): Identity | undefined {
   const settings = loadSettings();

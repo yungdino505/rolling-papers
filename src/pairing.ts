@@ -10,6 +10,7 @@
 
 import QRCode from "qrcode";
 import { buildCommand, cpuTrap, CPU_ADVICE, runAmy, type AmyResult } from "./amyRunner";
+import type { IdentityRole } from "./settings";
 
 export interface PairState {
   status: "idle" | "waiting" | "paired" | "failed";
@@ -17,6 +18,13 @@ export interface PairState {
   /** The offer to encode as a QR, once amy has printed it. */
   uri?: string;
   npub?: string;
+  /**
+   * What the key being paired here is for. It rides the pairing rather than a config field: the
+   * fork is answered before the npub exists, and a value parked in settings for a pairing that
+   * never completes is a stale answer waiting to be applied to the next one. Null is a deliberate
+   * "no role": two keys from before roles, where nothing says which is which.
+   */
+  role?: IdentityRole | null;
   error?: string;
   startedAt?: number;
   expiresAt?: number;
@@ -50,17 +58,12 @@ export function withExpiry(state: PairState, now = Date.now()): PairState {
 
 export interface StartOptions {
   account: string;
-  /** The account label the person typed, e.g. "pod tester". Goes in the signer's prompt. */
+  /** The label that goes in the signer's prompt. See `pairingAccountName` for how it is chosen. */
   name: string;
+  /** What this key is for. Only the two-key case puts a word in the prompt. */
+  role?: IdentityRole | null;
   /** How long to wait for a signer before giving up. */
   seconds?: number;
-  /**
-   * Ask the signer to pre-approve our event kinds. Off by default, because a prompt per
-   * publish is the cheapest oversight there is; on means "stop asking me about these kinds".
-   */
-  trusted?: boolean;
-  /** Kinds this app publishes, used for the --perms request. */
-  kinds?: number[];
 }
 
 /**
@@ -98,6 +101,7 @@ export async function startPairing(opts: StartOptions, runner = runAmy): Promise
   const state: PairState = {
     status: "waiting",
     account: account,
+    role: opts.role,
     startedAt: Date.now(),
     expiresAt: Date.now() + seconds * 1000,
   };
@@ -124,6 +128,31 @@ export async function startPairing(opts: StartOptions, runner = runAmy): Promise
  */
 export const CLIENT_NAME = "Rolling Papers";
 
+/**
+ * The account label a role contributes to the signer's prompt, or undefined when it contributes
+ * nothing.
+ *
+ * This is the one thing kind 0 cannot answer: the prompt is composed before the scan, so before
+ * there is an npub to read a profile from. A word about the role is the only way the two
+ * connections this app leaves in someone's signer are distinguishable when they revoke one.
+ * `both` deliberately contributes nothing — a single-key install has nothing to tell apart, and
+ * "Rolling Papers · Host and show" is noise in every prompt for the common case.
+ */
+export function rolePromptLabel(role?: IdentityRole | null): string | undefined {
+  if (role === "host") return "Host key";
+  if (role === "show") return "Show key";
+  return undefined;
+}
+
+/**
+ * The account label sent with a pairing offer. An explicit one wins (a caller that knows better),
+ * then the role, then the client's own name — which is what every install got before roles, and
+ * what a one-key install still gets, because there is nothing here for it to tell apart.
+ */
+export function pairingAccountName(role?: IdentityRole | null, explicit?: string): string {
+  return (explicit ?? "").trim() || rolePromptLabel(role) || CLIENT_NAME;
+}
+
 /** Account labels that are just the app's own name. */
 const OWN_NAMES = new Set(["rolling papers", "rolling-papers"]);
 
@@ -148,6 +177,10 @@ export function signerPromptName(label: string): string {
 }
 
 function launchLogin(opts: StartOptions, seconds: number) {
+  // No --perms. Asking the signer, during the handshake, to stop prompting for kinds 1, 30023 and
+  // 30402 is a decision that belongs to whoever holds the key, in their own signer's settings. An
+  // app that offers it on their behalf — behind one unlabelled checkbox — is asking them to give
+  // up the oversight they came here to keep, before they have published anything.
   const argv = [
     "--json",
     "--account",
@@ -159,11 +192,6 @@ function launchLogin(opts: StartOptions, seconds: number) {
     "--timeout",
     String(seconds),
   ];
-
-  if (opts.trusted) {
-    const kinds = opts.kinds?.length ? opts.kinds : [1, 30023, 30402];
-    argv.push("--perms", kinds.map((k) => `sign_event:${k}`).join(","));
-  }
 
   return spawnAmy(argv);
 }

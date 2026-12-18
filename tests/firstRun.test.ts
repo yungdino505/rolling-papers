@@ -1,0 +1,546 @@
+// First run: the fork, and labels that arrive instead of being typed.
+//
+// The first-run panel used to ask for a name in a blank box before there was an npub to base an
+// answer on — so the only thing anyone could type was their nostr name, for a field that labels a
+// key on this machine and never reaches a relay. Two things are checked here: that no PHASE of the
+// flow can sign a kind 0 (the label is read, never published), and that the label a person sees is
+// decided once, from their own profile, and never re-decided behind their back.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createApp } from "../src/server";
+import { lanes } from "../src/config";
+import { identityFromPairing } from "../src/identity";
+import { cleanLabel, profileName, profileNameOf } from "../src/profile";
+import { pairingAccountName, signerPromptName } from "../src/pairing";
+import { addIdentity, displayLabels, loadSettings, newIdentityId, offeredRole, resetSettingsCache, type Identity } from "../src/settings";
+import type { AmyResult } from "../src/amyRunner";
+import type { Runner } from "../src/publish";
+
+/**
+ * A runner that answers kind 0 from a table, and records every argv it was given. Nothing here
+ * signs, so anything other than a fetch would be the bug this file exists to catch.
+ */
+function kindZero(profiles: Record<string, string | null>): { runner: Runner; calls: string[][] } {
+  const calls: string[][] = [];
+  const runner: Runner = async (opts): Promise<AmyResult> => {
+    calls.push(opts.argv);
+    if (opts.argv[0] === "fetch") {
+      const author = opts.argv[opts.argv.indexOf("--author") + 1] ?? "";
+      const content = profiles[author];
+      if (content === null || content === undefined) {
+        return { code: 0, stdout: "", stderr: "", json: { queried_relays: [], count: 0, events: [] } };
+      }
+      return {
+        code: 0,
+        stdout: "",
+        stderr: "",
+        json: { count: 1, events: [{ kind: 0, content, tags: [] }] },
+      };
+    }
+    return { code: 0, stdout: "", stderr: "", json: null };
+  };
+  return { runner, calls };
+}
+
+const ALICE = "npub1alice";
+const SHOW = "npub1showkey";
+
+describe("a label read from a kind 0 profile", () => {
+  test("display_name wins, then name, and either one is a whole label on its own", () => {
+    expect(profileNameOf({ content: JSON.stringify({ display_name: "Alice", name: "alice" }) })).toBe("Alice");
+    expect(profileNameOf({ content: JSON.stringify({ name: "alice" }) })).toBe("alice");
+  });
+
+  // NIP-01 puts the profile in `content`; a client that mirrors it into tags is covered because it
+  // costs two lines, not because anything answers that way today.
+  test("tags are only the fallback — an empty content is not the same as an empty profile", () => {
+    expect(profileNameOf({ content: "", tags: [["name", "from-tags"]] })).toBe("from-tags");
+    expect(profileNameOf({ content: JSON.stringify({ name: "from-content" }), tags: [["name", "from-tags"]] })).toBe(
+      "from-content",
+    );
+  });
+
+  test("no event, no count, and malformed content all mean no label, not an error", () => {
+    expect(profileNameOf(undefined)).toBeNull();
+    expect(profileNameOf({ content: "{not json" })).toBeNull();
+    expect(profileNameOf({ content: JSON.stringify({ about: "no name here" }) })).toBeNull();
+    expect(profileNameOf({ content: JSON.stringify(["array", "not", "object"]) })).toBeNull();
+    expect(profileNameOf({ content: JSON.stringify({ name: "   " }) })).toBeNull();
+  });
+
+  test("a name from a relay is one line, and short enough to sit in a button", () => {
+    expect(cleanLabel("  two\nlines\tand  spaces ")).toBe("two lines and spaces");
+    expect(cleanLabel("x".repeat(200))!.length).toBe(60);
+  });
+
+  test("a key that deliberately carries no role is stored without one", async () => {
+    const { runner } = kindZero({ [ALICE]: JSON.stringify({ name: "Alice" }) });
+    const identity = await identityFromPairing({ npub: ALICE, account: "a", existing: [], role: null, runner });
+    expect(identity.role).toBeUndefined();
+    expect("role" in identity).toBe(false);
+  });
+
+  test("a runner that is missing, offline or failing answers null rather than throwing", async () => {
+    const throwing: Runner = async () => {
+      throw new Error("amy is not installed");
+    };
+    expect(await profileName(ALICE, throwing)).toBeNull();
+    const failed: Runner = async () => ({ code: 1, stdout: "", stderr: '{"error":"timeout"}', json: { error: "timeout" } });
+    expect(await profileName(ALICE, failed)).toBeNull();
+    const empty: Runner = async () => ({ code: 0, stdout: "", stderr: "", json: { count: 0, events: [] } });
+    expect(await profileName(ALICE, empty)).toBeNull();
+  });
+
+  test("the lookup is a read: a fetch of kind 0, and nothing else", async () => {
+    const { runner, calls } = kindZero({ [ALICE]: JSON.stringify({ name: "Alice" }) });
+    expect(await profileName(ALICE, runner)).toBe("Alice");
+    expect(calls).toEqual([["fetch", "--kind", "0", "--author", ALICE, "--limit", "1", "--timeout", "5"]]);
+  });
+});
+
+describe("the identity a finished pairing becomes", () => {
+  test("its label is the publisher's own name, and the first key publishes everything", async () => {
+    const { runner } = kindZero({ [ALICE]: JSON.stringify({ display_name: "Alice", name: "alice" }) });
+    const identity = await identityFromPairing({ npub: ALICE, account: "acct", existing: [], runner });
+    expect(identity).toEqual({ id: "alice", name: "Alice", npub: ALICE, account: "acct", role: "both" });
+  });
+
+  test("a key with no profile at all is \"My account\", which is a label and not an error", async () => {
+    const { runner, calls } = kindZero({});
+    const identity = await identityFromPairing({ npub: ALICE, account: "acct", existing: [], runner });
+    expect(identity.name).toBe("My account");
+    // And it stays a read: the profile lookup is the only thing this sent.
+    expect(calls.every((argv) => argv[0] === "fetch")).toBe(true);
+  });
+
+  test("the second key on an install defaults to the show's, and an explicit role wins", async () => {
+    const { runner } = kindZero({ [SHOW]: JSON.stringify({ name: "Hot Wax" }) });
+    const first: Identity = { id: "host", name: "Alice", npub: ALICE, account: "a", role: "host" };
+    const asSecond = await identityFromPairing({ npub: SHOW, account: "b", existing: [first], runner });
+    expect(asSecond.role).toBe("show");
+
+    // Someone who paired the show key first flips the toggle, and that answer is kept as given.
+    const asHost = await identityFromPairing({ npub: SHOW, account: "b", existing: [first], role: "host", runner });
+    expect(asHost.role).toBe("host");
+  });
+
+  // The defect the profile default would have built in: `newIdentityId` slugs the label, and two
+  // keys with no profile both slug to `my-account`. One id for two keys is a draft that cannot say
+  // which of them it was written for, and a rename that renames the wrong one.
+  test("two keys with no profile get two different ids", async () => {
+    const { runner } = kindZero({});
+    const one = await identityFromPairing({ npub: ALICE, account: "a", existing: [], runner });
+    const two = await identityFromPairing({ npub: SHOW, account: "b", existing: [one], runner });
+    expect(one.name).toBe("My account");
+    expect(two.name).toBe("My account");
+    expect(one.id).not.toBe(two.id);
+    expect(one.id).toBe("my-account");
+    expect(two.id.startsWith("my-account-")).toBe(true);
+  });
+
+  test("an id that is free stays the plain slug, so a config keeps the ids it already has", () => {
+    expect(newIdentityId("Hot Wax", SHOW, [])).toBe("hot-wax");
+    expect(newIdentityId("Hot Wax", SHOW, [{ id: "hot-wax", name: "Other", npub: ALICE, account: "a" }])).not.toBe(
+      "hot-wax",
+    );
+  });
+});
+
+describe("two keys with one name in the switch", () => {
+  const host: Identity = { id: "h", name: "Logues", npub: ALICE, account: "a", role: "host" };
+  const show: Identity = { id: "s", name: "Logues", npub: SHOW, account: "b", role: "show" };
+
+  test("a name that nobody else has is printed as it is", () => {
+    expect(displayLabels([host]).get("h")).toBe("Logues");
+  });
+
+  test("a collision is told apart by the role, and the stored label stays unsuffixed", () => {
+    const labels = displayLabels([host, show]);
+    expect(labels.get("h")).toBe("Logues (host)");
+    expect(labels.get("s")).toBe("Logues (show)");
+    expect(host.name).toBe("Logues");
+    expect(show.name).toBe("Logues");
+  });
+
+  // A rename is the fix the app offers for a bad label, so it has to clear the suffix it caused.
+  test("renaming one takes the suffix off the other", () => {
+    const labels = displayLabels([{ ...host, name: "Alice" }, show]);
+    expect(labels.get("h")).toBe("Alice");
+    expect(labels.get("s")).toBe("Logues");
+  });
+
+  test("a config from before roles has no word to tell them apart, so the key does it", () => {
+    const { role: _a, ...hostless } = host;
+    const { role: _b, ...showless } = show;
+    const labels = displayLabels([hostless, showless]);
+    expect(labels.get("h")).toContain(ALICE.slice(0, 9));
+    expect(labels.get("s")).toContain(SHOW.slice(0, 9));
+    expect(labels.get("h")).not.toBe(labels.get("s"));
+  });
+});
+
+describe("the signer's approval prompt", () => {
+  // The one thing kind 0 cannot supply: this line is composed before the scan, so before there is
+  // an npub to read a profile from. It is the only place the role has to appear.
+  test("names the role, so two connections in a signer's list can be told apart later", () => {
+    expect(signerPromptName(pairingAccountName("show"))).toBe("Rolling Papers · Show key");
+    expect(signerPromptName(pairingAccountName("host"))).toBe("Rolling Papers · Host key");
+  });
+
+  test("a one-key install is not told about a role it does not have", () => {
+    expect(pairingAccountName("both")).toBe("Rolling Papers");
+    expect(signerPromptName(pairingAccountName("both"))).toBe("Rolling Papers");
+    expect(pairingAccountName(undefined)).toBe("Rolling Papers");
+  });
+});
+
+describe("no kind 0 is ever signed", () => {
+  test("no lane publishes one, so the perms request cannot ask for a signature on it", () => {
+    const kinds = [...new Set(lanes.flatMap((lane) => lane.events.map((event) => event.kind)))];
+    expect(kinds).not.toContain(0);
+    expect(kinds.every((kind) => kind > 0)).toBe(true);
+  });
+
+  test("the label path only ever fetches, whatever the profile says", async () => {
+    const { runner, calls } = kindZero({ [ALICE]: JSON.stringify({ name: "Alice", display_name: "Alice" }) });
+    const identity = await identityFromPairing({ npub: ALICE, account: "acct", existing: [], runner });
+    expect(identity.name).toBe("Alice");
+    expect(calls.length).toBeGreaterThan(0);
+    for (const argv of calls) {
+      expect(argv[0]).toBe("fetch");
+      expect(argv.some((word) => /sign|publish|event/.test(word))).toBe(false);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The page and the routes it talks to.
+
+let app: ReturnType<typeof createApp>;
+let base = "";
+const dir = mkdtempSync(join(tmpdir(), "rp-firstrun-"));
+
+beforeAll(() => {
+  // Never the machine's real config: a route that forgets an identity once wrote an empty list
+  // into a live one.
+  process.env.ROLLING_PAPERS_DATA_DIR = dir;
+  resetSettingsCache();
+  app = createApp({ dbPath: join(dir, "test.db"), port: 0, identities: [], runner: kindZero({}).runner });
+  base = app.server.url.origin;
+});
+
+afterAll(() => {
+  app.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function write(body: unknown, path: string) {
+  return fetch(`${base}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-rolling-papers-token": app.sessionToken },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("the first-run panel", () => {
+  test("has no box to type a name into, and no way left to send one", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).not.toContain("setup-name");
+    expect(html).not.toContain("/api/setup/name");
+    const res = await write({ name: "typed" }, "/api/setup/name");
+    expect(res.status).toBe(404);
+  });
+
+  test("asks about the feed as a fork, with neither answer preselected", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toContain('id="setup-feed-yes"');
+    expect(html).toContain('id="setup-feed-skip"');
+    expect(html).toContain('name="setup-podcast"');
+    // "Not yet" is the existing skip button, now one half of the fork: a radio, not a click.
+    expect(html).toMatch(/name="setup-podcast" id="setup-feed-skip"/);
+    expect(html).toMatch(/id="setup-feed-yes"(?![^>]*checked)/);
+    expect(html).toMatch(/id="setup-feed-skip"(?![^>]*checked)/);
+  });
+
+  test("asks who publishes, and preselects the one-key answer", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toMatch(/id="setup-role-one" checked/);
+    expect(html).toMatch(/id="setup-role-two"(?![^>]*checked)/);
+    expect(html).toContain("One key for both");
+    expect(html).toContain("A host key and a show key");
+  });
+
+  test("asks the podcast question in his words, and keeps the answer he liked", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toContain("Do you have a podcast?");
+    expect(html).toContain("Not yet");
+  });
+
+  // The first pairing of a two-key install is the only one with a real choice, and the choice has
+  // to be on screen before the scan: the role is carried in the offer amy makes, so it cannot be
+  // answered once the code exists. It lives in its own step with its own button.
+  test("offers the first key's role as a chooser, host first", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toMatch(/id="pair-role-host" checked/);
+    expect(html).toMatch(/id="pair-role-show"(?![^>]*checked)/);
+    // Revealed when there is a choice to make, never on a bare page load.
+    expect(html).toMatch(/id="pair-role-step"[^>]*hidden/);
+    expect(html).toMatch(/id="pair-role-choice"[^>]*hidden/);
+    expect(html).toContain("This is the host key");
+    expect(html).toContain("This is the show's key");
+    expect(html).toContain('id="pair-go"');
+  });
+
+  // The panel asks the signer nothing on the person's behalf, and shows nothing but its status
+  // until amy has printed an offer. The pre-approve row was a checkbox the app had no business
+  // offering: whether a signer stops prompting is the signer's decision.
+  test("no pre-approve checkbox, and no offer controls before there is an offer", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).not.toContain("pair-trust");
+    expect(html).not.toContain("pre-approve");
+    expect(html).toMatch(/id="pair-offer"[^>]*hidden/);
+  });
+
+  test("the post-pairing line names the key and points at the bar at the top", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toContain("Paired as “");
+    expect(html).toContain("The switch is in the bar at the top.");
+    // The name comes from the list that was just refreshed, not from the pairing state.
+    expect(html).toContain("identities.find((i) => i.npub === state.npub)");
+    expect(html).not.toContain("the identity switch is below");
+  });
+
+  test("says nothing about a first key being signed up twice, because the fork does not scan twice", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    // One pair control in the wizard; the second key is paired from the bar.
+    expect(html.match(/id="setup-pair"/g)?.length).toBe(1);
+  });
+
+  // A search that ended in a chosen feed is over. Left open, the box and its term sit under a feed
+  // box that is already filled, and the term is about a show that has just been found.
+  test("a feed picked from the search closes it, and a feed that failed does not", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toContain("function closeFeedSearch()");
+    expect(html).toMatch(/if \(chosen\.ok\) \{\s*closeFeedSearch\(\);/);
+    // Nothing else may close it: the failure path is where someone tries the next hit.
+    expect(html.match(/closeFeedSearch\(\)/g)?.length).toBe(2);
+  });
+});
+
+describe("the feed answer round-trips", () => {
+  test("skipping it is saved, and taking it back puts the question back", async () => {
+    const skipped = await write({ skip: true }, "/api/setup/feed");
+    expect((await skipped.json()).skipped).toBe(true);
+    let state = await (await fetch(`${base}/api/setup`)).json();
+    expect(state.feedSkipped).toBe(true);
+    expect(state.hasFeed).toBe(true); // an answer, not a missing one
+
+    const resumed = await write({ skip: false }, "/api/setup/feed");
+    expect((await resumed.json()).skipped).toBe(false);
+    state = await (await fetch(`${base}/api/setup`)).json();
+    expect(state.feedSkipped).toBe(false);
+    expect(state.hasFeed).toBe(false);
+  });
+});
+
+describe("what the next pairing is for", () => {
+  const host: Identity = { id: "h", name: "A", npub: ALICE, account: "a", role: "host" };
+  const show: Identity = { id: "s", name: "B", npub: SHOW, account: "b", role: "show" };
+  const both: Identity = { id: "b", name: "A", npub: ALICE, account: "a", role: "both" };
+  const unmarked: Identity = { id: "u", name: "A", npub: ALICE, account: "a" };
+
+  // The cases are the whole rule: with one role taken there is exactly one left, so the page can
+  // state it instead of asking a question with one answer.
+  test("nothing paired, one key: both, and nothing to choose", () => {
+    expect(offeredRole([], false)).toEqual({ kind: "role", role: "both", choosable: false });
+  });
+
+  test("nothing paired, two keys: the pick, and host unless they said otherwise", () => {
+    expect(offeredRole([], true)).toEqual({ kind: "role", role: "host", choosable: true });
+    expect(offeredRole([], true, "show")).toEqual({ kind: "role", role: "show", choosable: true });
+  });
+
+  test("the host is paired, so the one left is the show's — and the mirror of it", () => {
+    expect(offeredRole([host], true)).toEqual({ kind: "role", role: "show", choosable: false });
+    expect(offeredRole([show], true)).toEqual({ kind: "role", role: "host", choosable: false });
+  });
+
+  // A one-key install that later decides to add a second key. `both` is not a role that survives
+  // that, and `addIdentity` is what turns it into the host's in the same write.
+  test("a `both` key and a second one arriving: the new key is the show's", () => {
+    expect(offeredRole([both], true)).toEqual({ kind: "role", role: "show", choosable: false });
+  });
+
+  // The one every install that exists today walks: one key, no role, from a build before roles.
+  // Defaulting the new key to the show's would assert their existing key is the host; if it is the
+  // show's, both land inverted and the wrong word ends up in their signer's connection list.
+  test("one key from before roles: the new key's role is theirs to answer, not an assertion", () => {
+    expect(offeredRole([unmarked], false)).toEqual({ kind: "role", role: "host", choosable: true });
+    expect(offeredRole([unmarked], false, "show")).toEqual({ kind: "role", role: "show", choosable: true });
+  });
+
+  test("both roles taken: nothing left, so nothing to guess at", () => {
+    expect(offeredRole([host, show], false)).toEqual({ kind: "none", why: "taken" });
+    expect(offeredRole([host, show], true, "show")).toEqual({ kind: "none", why: "taken" });
+  });
+
+  // Reachable on any build before roles, by pressing "Pair another signer" twice. No mark says
+  // which is which — and the pairing still goes ahead, unmarked, because that is how it worked.
+  test("two keys from before roles: no role to give, and it is not a refusal", () => {
+    const second: Identity = { id: "2", name: "B", npub: SHOW, account: "b" };
+    expect(offeredRole([unmarked, second], false)).toEqual({ kind: "none", why: "unmarked" });
+  });
+
+  test("adding the second key takes `both` off the first, in the same write", () => {
+    const added: Identity = { id: "s", name: "B", npub: SHOW, account: "b", role: "show" };
+    const { list, reRoled } = addIdentity([both], added);
+    expect(reRoled).toBe("host");
+    expect(list.map((i) => i.role)).toEqual(["host", "show"]);
+    // The stored label is untouched: only the role moved.
+    expect(list[0]!.name).toBe("A");
+  });
+
+  // The unmarked pair, both ways round: whichever side the new key is, the old one takes the other.
+  test("an unmarked first key takes the other side of whatever the new key is", () => {
+    const addedShow: Identity = { id: "s", name: "B", npub: SHOW, account: "b", role: "show" };
+    const addedHost: Identity = { id: "h", name: "B", npub: SHOW, account: "b", role: "host" };
+    const asShow = addIdentity([unmarked], addedShow);
+    expect(asShow.reRoled).toBe("host");
+    expect(asShow.list.map((i) => i.role)).toEqual(["host", "show"]);
+
+    const asHost = addIdentity([unmarked], addedHost);
+    expect(asHost.reRoled).toBe("show");
+    expect(asHost.list.map((i) => i.role)).toEqual(["show", "host"]);
+  });
+
+  test("two unmarked keys stay unmarked: there is no second fact to place them with", () => {
+    const added: Identity = { id: "2", name: "B", npub: SHOW, account: "b" };
+    const { list, reRoled } = addIdentity([unmarked], added);
+    expect(reRoled).toBeUndefined();
+    expect(list.every((i) => i.role === undefined)).toBe(true);
+  });
+
+  test("a first key is not a claim, and neither is replacing a key that is already placed", () => {
+    const added: Identity = { id: "s", name: "B", npub: SHOW, account: "b", role: "both" };
+    expect(addIdentity([], added).reRoled).toBeUndefined();
+    expect(addIdentity([host], { ...show }).reRoled).toBeUndefined();
+  });
+});
+
+describe("the route refuses a role that is already taken", () => {
+  test("two keys paired is a 409 before amy is asked for anything", async () => {
+    const two: Identity[] = [
+      { id: "h", name: "A", npub: ALICE, account: "a", role: "host" },
+      { id: "s", name: "B", npub: SHOW, account: "b", role: "show" },
+    ];
+    const app2 = createApp({ dbPath: join(dir, "norole.db"), port: 0, identities: two, runner: kindZero({}).runner });
+    try {
+      const origin = app2.server.url.origin;
+      const res = await fetch(`${origin}/api/pair`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rolling-papers-token": app2.sessionToken },
+        body: JSON.stringify({ account: "acct", role: "show", seconds: 1 }),
+      });
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe("no_role_left");
+      // And the page is told the same thing, so it can say it instead of offering a third key.
+      expect((await (await fetch(`${origin}/api/identities`)).json()).pairing).toEqual({ kind: "none", why: "taken" });
+    } finally {
+      app2.close();
+    }
+  });
+});
+
+describe("an install with two keys", () => {
+  const two: Identity[] = [
+    { id: "h", name: "Logues", npub: ALICE, account: "a", role: "host" },
+    { id: "s", name: "Logues", npub: SHOW, account: "b", role: "show" },
+  ];
+
+  test("ships a label per key, so the page never invents a suffix of its own", async () => {
+    const app2 = createApp({ dbPath: join(dir, "two.db"), port: 0, identities: two, runner: kindZero({}).runner });
+    try {
+      const origin = app2.server.url.origin;
+      const list = await (await fetch(`${origin}/api/identities`)).json();
+      expect(list.identities.map((i: { label: string }) => i.label)).toEqual(["Logues (host)", "Logues (show)"]);
+      expect(list.identities.map((i: { name: string }) => i.name)).toEqual(["Logues", "Logues"]);
+      const setup = await (await fetch(`${origin}/api/setup`)).json();
+      expect(setup.identities.map((i: { label: string }) => i.label)).toEqual(["Logues (host)", "Logues (show)"]);
+    } finally {
+      app2.close();
+    }
+  });
+
+  test("a rename keeps the id and every published row, and clears the other key's suffix", async () => {
+    const app2 = createApp({ dbPath: join(dir, "rename.db"), port: 0, identities: two, runner: kindZero({}).runner });
+    try {
+      const origin = app2.server.url.origin;
+      const res = await fetch(`${origin}/api/identities/h/name`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rolling-papers-token": app2.sessionToken },
+        body: JSON.stringify({ name: "Alice" }),
+      });
+      expect(res.status).toBe(200);
+      expect((await res.json()).identity.id).toBe("h");
+
+      const list = await (await fetch(`${origin}/api/identities`)).json();
+      expect(list.identities.map((i: { id: string }) => i.id)).toEqual(["h", "s"]);
+      expect(list.identities.map((i: { label: string }) => i.label)).toEqual(["Alice", "Logues"]);
+    } finally {
+      app2.close();
+    }
+  });
+
+  test("the answer to \"two keys\" leaves one line saying the show key is still owed", async () => {
+    const app2 = createApp({
+      dbPath: join(dir, "hint.db"),
+      port: 0,
+      identities: [{ id: "h", name: "Alice", npub: ALICE, account: "a", role: "host" }],
+      runner: kindZero({}).runner,
+    });
+    try {
+      const origin = app2.server.url.origin;
+      // What the page needs from here is the role that is left, and nothing else.
+      const list = await (await fetch(`${origin}/api/identities`)).json();
+      expect(list.identities[0].role).toBe("host");
+      expect(list.pairing).toEqual({ kind: "role", role: "show", choosable: false });
+      const html = await (await fetch(`${origin}/`)).text();
+      expect(html).toContain('id="show-key-hint"');
+      expect(html).toContain("key: not paired yet");
+    } finally {
+      app2.close();
+    }
+  });
+});
+
+describe("a config written before any of this", () => {
+  test("loads with the labels it already had, and gets no role invented for it", () => {
+    const older = mkdtempSync(join(tmpdir(), "rp-oldconfig-"));
+    try {
+      process.env.ROLLING_PAPERS_DATA_DIR = older;
+      writeFileSync(
+        join(older, "config.json"),
+        JSON.stringify({
+          identities: [{ id: "k", name: "A key someone named", npub: "npub1fixture", account: "acct" }],
+          relays: ["wss://relay.example/"],
+        }),
+        "utf8",
+      );
+      resetSettingsCache();
+      const settings = loadSettings();
+      expect(settings.identities[0]!.name).toBe("A key someone named");
+      expect(settings.identities[0]!.role).toBeUndefined();
+      // No identityName is invented either: the field is gone, and a stale one is simply dropped
+      // the next time anything writes the file.
+      expect("identityName" in settings).toBe(false);
+      expect(displayLabels(settings.identities).get("k")).toBe("A key someone named");
+    } finally {
+      process.env.ROLLING_PAPERS_DATA_DIR = dir;
+      resetSettingsCache();
+      rmSync(older, { recursive: true, force: true });
+    }
+  });
+});

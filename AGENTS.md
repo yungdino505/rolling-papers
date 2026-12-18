@@ -21,7 +21,9 @@ work around it, and do not use `--no-verify` on a push.
 
 - Bun 1.4.5, TypeScript, no build step for the app — the page is inlined at server start.
 - Run it: `bun run dev` → http://127.0.0.1:8787
-- Test it: `bun test` — 153 tests. **This is the check that decides whether work is done.**
+- Test it: `bun test` — the whole suite. **This is the check that decides whether work is done.** The
+  count is in its own output: read it, and read the number of files, because a fresh worktree that
+  ran a third of the suite and passed is the failure this line has already caught once.
 - Package it: `bun run dist`, then `sh scripts/verify-release.sh out/dist/*.tar.gz`
 
 ## Ground rules
