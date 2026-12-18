@@ -11,6 +11,7 @@
     "sign-fixture": "bun run scripts/sign-fixture.ts",
     "sign-draft": "bun run scripts/sign-draft.ts",
     "publish-test": "bun run scripts/publish-test.ts",
+    "sign-client-tag": "bun run scripts/sign-client-tag.ts",
     "dev": "bun run src/server.ts",
     "start": "bun run src/server.ts",
     "feed": "bun run scripts/feed.ts",

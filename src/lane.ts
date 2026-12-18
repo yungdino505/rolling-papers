@@ -76,6 +76,19 @@ export interface LaneTag {
   fallbackField?: string;
 }
 
+/**
+ * A named switch on one event. Tags and body rules are gated on these through `when`.
+ *
+ * A switch absent from a draft is not off: `prepareBundle` reads it as this default, so a bundle
+ * written before the switch existed keeps the behaviour it was written with.
+ */
+export interface LaneToggle {
+  id: string;
+  label: string;
+  defaultOn: boolean;
+  hint?: string;
+}
+
 export interface EventReference {
   /** Event id in this lane that gets referenced. */
   target: string;
@@ -99,7 +112,7 @@ export interface LaneEvent {
   tags: LaneTag[];
   reference?: EventReference;
   /** Named switches that gate tag and body rules via `when`. */
-  toggles?: Array<{ id: string; label: string; defaultOn: boolean; hint?: string }>;
+  toggles?: LaneToggle[];
 }
 
 export interface Lane {
@@ -179,6 +192,38 @@ const episodeTags: LaneTag[] = [
   },
 ];
 
+/**
+ * NIP-89's client tag, and the switch that gives it away.
+ *
+ * Two fields. The third is the address of a kind 31990 handler announcement and is V1.1, once
+ * there is one to point at; until then a two-field tag is what the spec defines.
+ *
+ * What it proves is worth being exact about, because the sentence around it will be read as
+ * stronger than it is: the tag is authored by the signer, inside their own signed event. It says
+ * which tool they used, by their own word. Anyone can type it. It is not an attestation by the
+ * software, and it cannot reach anything already published — kind 1 is immutable and the notes
+ * that went out before this existed stay as they are.
+ */
+const clientTag: LaneTag = {
+  tag: "client",
+  const: "Rolling Papers",
+  required: false,
+  when: "client",
+  plain: "says it went out through Rolling Papers",
+};
+
+/**
+ * One switch, repeated on every event that can publish: a bundle carries the tag on each event or
+ * on none, and the person decides per event, the way every other switch here works.
+ */
+const clientToggle: LaneToggle = {
+  id: "client",
+  label: "say which app published this",
+  defaultOn: false,
+  hint:
+    "Adds `client: Rolling Papers` to what gets signed. That is this key's own word about the tool it used, not proof the app wrote it, and nothing already published changes.",
+};
+
 export const podcastEpisode: Lane = {
   id: "podcast-episode",
   title: "Podcast episode",
@@ -240,6 +285,7 @@ export const podcastEpisode: Lane = {
             "the article's permanent identity — publishing again with the same key rewrites this article instead of making a second one",
         },
       ],
+      toggles: [clientToggle],
       tags: [
         {
           tag: "d",
@@ -263,6 +309,7 @@ export const podcastEpisode: Lane = {
         { tag: "t", field: "topics", repeat: true, required: false, plain: "topics: {topics}" },
         { tag: "published_at", atPublish: true, required: false, plain: "published date stamped at first publish" },
         ...episodeTags,
+        clientTag,
       ],
     },
     {
@@ -310,10 +357,12 @@ export const podcastEpisode: Lane = {
           hint:
             "Off: clients that ignore podcast ids, like Primal and Amethyst, show the text alone and the note reads as a post with no context. Fountain files it under the episode either way, though it will stop drawing the link.",
         },
+        clientToggle,
       ],
       tags: [
         { tag: "t", field: "topics", repeat: true, required: false, plain: "topics: {topics}" },
         ...episodeTags,
+        clientTag,
         // The picture goes before the page link for the reason a caption goes under a photograph:
         // the reader sees what the thing is, then where to go. Both are body lines, so neither is
         // a tag a client has to understand — a bare image URL is folded into media by clients that
@@ -779,7 +828,7 @@ export const merchListing: Lane = {
       defaultOn: true,
       order: 10,
       attachDefault: false,
-      toggles: [{ id: "shopstr", label: "also list on Shopstr", defaultOn: false }],
+      toggles: [{ id: "shopstr", label: "also list on Shopstr", defaultOn: false }, clientToggle],
       fields: [
         { key: "title", label: "Item name", kind: "text", required: true, maxLength: 120 },
         {
@@ -854,6 +903,7 @@ export const merchListing: Lane = {
           when: "shopstr",
           plain: "listed under shopstr's category so its market finds it",
         },
+        clientTag,
         // Attaching the listing to an episode is optional, and never required by NIP-99 —
         // it exists so an i-tag indexer can file the item under the episode it belongs to.
         {
@@ -896,6 +946,7 @@ export const merchListing: Lane = {
         },
       ],
       reference: { target: "listing", label: "link the note to the listing", defaultOn: true, tag: "a" },
+      toggles: [clientToggle],
       tags: [
         {
           tag: "i",
@@ -915,6 +966,7 @@ export const merchListing: Lane = {
           because: "this is the tag a client matches to the episode",
           plain: "attached to this episode {itemGuid}",
         },
+        clientTag,
       ],
     },
   ],
