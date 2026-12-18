@@ -7,7 +7,8 @@
 
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -108,6 +109,25 @@ const banned = hashes(readFileSync(RULES, "utf8") + "\n" + localTerms);
     const loaded = hashes(`# a comment\n${wordHash(invented)}\n\n`);
     expect([...loaded]).toEqual([wordHash(invented)]);
     expect([...loaded].some((entry) => entry.includes(invented))).toBe(false);
+  });
+
+  // The two tests above make the loader's input and output honest in any clone. scan() is the piece
+  // none of them reach without the real list: every other caller walks the repo and compares against a
+  // blocklist, so on a fresh clone it returns [] for a reason that has nothing to do with the file.
+  // This one is file in, line numbers out, on a word nobody has.
+  test("the scan names the line a blocked word is on, and only that line", () => {
+    const invented = "zzqqinvented";
+    const banned = new Set([wordHash(invented)]);
+    const dir = mkdtempSync(join(tmpdir(), "rp-scan-"));
+    try {
+      const file = join(dir, "sample.txt");
+      writeFileSync(file, `first line\nwe say ${invented} here\nthird line\n`);
+      expect(scan(file, banned)).toEqual([2]);
+      writeFileSync(file, "ordinary words, nothing on the list\n");
+      expect(scan(file, banned)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("no tracked file carries a blocked word", () => {
