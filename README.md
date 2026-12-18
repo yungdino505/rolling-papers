@@ -225,7 +225,9 @@ and the sums file from the release, compares them per tag, and exits 0 only when
 page serves is described and the digests match. Two reads, no build, no 180 MB download, so it runs
 from any machine. What a green does not mean is that the upload was the intended bytes: regenerate
 `SHA256SUMS.txt` from a bad upload and the page is coherent, wrong, and passes here. That question
-is the local gate's, on the built archive.
+is the local gate's, on the built archive. Its own `--self-test` runs five fixtures, and the comparison
+is broken on purpose to prove each one fails: a green self-test over a broken comparison is the same
+defect it exists to find in a release, one level up.
 
 **`bun run dist` carries no build time.** Member mtimes are pinned to the commit's own time and the
 members are sorted, so building the same commit twice on one machine gives identical archives: a
