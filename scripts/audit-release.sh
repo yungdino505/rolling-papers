@@ -150,9 +150,6 @@ report() { # served-file sums-file label
 
   while IFS='	' read -r name digest; do
     [ -n "$name" ] || continue
-    case "$name" in
-      '!'*) echo "  unreadable  GitHub would not answer for $label: $digest"; return 2 ;;
-    esac
     # The list is not a member of itself: a sums file cannot carry its own digest, so it is neither
     # compared nor a contradiction. Named explicitly, because the first run against a real tag called it
     # a contradiction on all three releases.
@@ -291,6 +288,14 @@ echo "== $REPO $TAG"
 if ! read_served "$REPO" "$TAG"; then
   echo "audit-release: cannot read the asset list for $REPO $TAG from here" >&2
   echo "               (needs curl and bun, and an answer from api.github.com)" >&2
+  exit 2
+fi
+# GitHub's own words, before anything else is read. A tag that does not exist used to surface as "cannot
+# read SHA256SUMS.txt … (a release without one cannot be checked this way)": read_served was satisfied by
+# its own error line, read_sums failed for the same reason, and this sentence was never reached. Right
+# answer, wrong reason — which is the kind of wrong reason that gets chased for an hour.
+if grep -q '^!' "$TMP/served"; then
+  echo "audit-release: GitHub would not answer for $REPO $TAG: $(grep -m1 '^!' "$TMP/served" | cut -f2)" >&2
   exit 2
 fi
 if ! read_sums "$REPO" "$TAG"; then
