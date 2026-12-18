@@ -45,6 +45,14 @@
 set -u
 
 SELF=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# A shell handed a native path echoes one back: `bun run dist` on Windows reaches this file as
+# C:\...\scripts, so SELF came out with backslashes. The shell's own -f test accepts that path and awk
+# cannot open it, so the allowlist and the terms file both read as empty, and the sweep failed every
+# address it found on an archive pair that was sound. Same family as the `sha256sum` path escaping
+# fixed in 1.0.5. Normalised once here, rather than trusted at each use.
+case "$SELF" in
+  *\\*) SELF=$(printf '%s' "$SELF" | sed 's|[\\]|/|g') ;;
+esac
 SUMS=""
 TERMS=""
 ALLOW=""
