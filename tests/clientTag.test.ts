@@ -144,7 +144,7 @@ describe("the client tag", () => {
         const toggle = event.toggles?.find((t) => t.id === "client");
         expect({ lane: lane.id, event: event.id, has: Boolean(toggle) }).toEqual({ lane: lane.id, event: event.id, has: true });
         expect(toggle!.defaultOn).toBe(false);
-        expect(toggle!.label).toBe("say which app published this");
+        expect(toggle!.label).toBe("carries the app's name");
       }
     }
   });

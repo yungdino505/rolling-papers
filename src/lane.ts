@@ -92,7 +92,7 @@ export interface LaneToggle {
 export interface EventReference {
   /** Event id in this lane that gets referenced. */
   target: string;
-  /** Switch label, e.g. "link the note to the article". */
+  /** Switch label, e.g. "shows with the article" — what a reader sees, not a verb. */
   label: string;
   defaultOn: boolean;
   tag: "a" | "e";
@@ -218,10 +218,10 @@ const clientTag: LaneTag = {
  */
 const clientToggle: LaneToggle = {
   id: "client",
-  label: "say which app published this",
+  label: "carries the app's name",
   defaultOn: false,
   hint:
-    "Adds `client: Rolling Papers` to what gets signed. That is this key's own word about the tool it used, not proof the app wrote it, and nothing already published changes.",
+    "On: the event says `client: Rolling Papers`, drawn only by clients that read NIP-89, which none on this machine do. It is your key's own word about the tool it used, not proof the app wrote it.",
 };
 
 export const podcastEpisode: Lane = {
@@ -343,7 +343,7 @@ export const podcastEpisode: Lane = {
           hint: "one per line, lowercase, no # — keep it to a handful",
         },
       ],
-      reference: { target: "article", label: "link the note to the article", defaultOn: false, tag: "a" },
+      reference: { target: "article", label: "shows with the article", defaultOn: false, tag: "a" },
       // The switch exists because the link is not free: it is text, and it sits under the sentence
       // in every client, Fountain's comment view included. Default on, because a note that only
       // makes sense to a podcast client looks like the author talking to themselves everywhere
@@ -352,10 +352,10 @@ export const podcastEpisode: Lane = {
       toggles: [
         {
           id: "link-in-note",
-          label: "put the episode link in the note",
+          label: "presents as a comment on the episode",
           defaultOn: true,
           hint:
-            "Off: clients that ignore podcast ids, like Primal and Amethyst, show the text alone and the note reads as a post with no context. Fountain files it under the episode either way, though it will stop drawing the link.",
+            "On: the note carries the episode's page, so a timeline draws a card above your text and Fountain files it under the episode. Off is Spooky Mode: the note reads as a standalone post, while Fountain still files it under the episode.",
         },
         clientToggle,
       ],
@@ -713,7 +713,11 @@ export function prepareBundle(
           eventErrors.push({
             where: spec.reference.tag,
             event: spec.id,
-            message: `cannot ${spec.reference.label} — ${spec.reference.target} is not included`,
+            // The label is what a reader sees, not a verb: "cannot shows with the article" is what
+            // happens when a switch's name is spliced into a sentence. The event's own name is.
+            message: target
+              ? `nothing to point at — the ${target.label.toLowerCase()} is not included`
+              : `nothing to point at — ${spec.reference.target} is not included`,
           });
         } else {
           tags.push([spec.reference.tag, address]);
@@ -945,7 +949,7 @@ export const merchListing: Lane = {
           hint: "e.g. the record from this episode is for sale",
         },
       ],
-      reference: { target: "listing", label: "link the note to the listing", defaultOn: true, tag: "a" },
+      reference: { target: "listing", label: "shows with the listing", defaultOn: true, tag: "a" },
       toggles: [clientToggle],
       tags: [
         {

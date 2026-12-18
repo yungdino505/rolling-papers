@@ -22,9 +22,9 @@ browser (plain HTML, no build step)
   the note under the episode; most other clients read nothing but the text. So the note also puts
   the episode's own page in its body by default, which is what a timeline client turns into a
   preview card, and the `i` tag carries NIP-73's optional link hint. Both are one switch —
-  "put the episode link in the note" — because the link is text and everyone sees it, including the
-  people reading the comments under the episode. Turn it off for a note meant as a reply: the ids
-  still travel, so it still lands in the episode's comments.
+  "presents as a comment on the episode" — because the link is text and everyone sees it,
+  including the people reading the comments under the episode. Turn it off for a note meant as a
+  reply: the ids still travel, so it still lands in the episode's comments.
 - **A picture, for the client that previews nothing** — a note takes an image URL (any host, no
   upload), and picking an episode fills in its artwork from the feed. It goes in the note's body, so
   it draws even in a client that will not preview the page — the comments under an episode, for one.

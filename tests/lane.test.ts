@@ -65,6 +65,11 @@ describe("a complete bundle", () => {
     );
     expect(b.ok).toBe(false);
     expect(b.errors.some((e) => e.where === "a")).toBe(true);
+    // The reference's label is what a reader sees, not a verb. This sentence used to splice one in
+    // and read "cannot link the note to the article"; it names the thing that is missing instead.
+    expect(b.errors.find((e) => e.where === "a")!.message).toBe(
+      "nothing to point at — the article is not included",
+    );
   });
 });
 

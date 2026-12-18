@@ -1025,7 +1025,7 @@
           const option = el("option", { value: ep.guid }, `${ep.title}${ep.published ? " · " + new Date(ep.published).toLocaleDateString() : ""}`);
           option.dataset.audio = ep.audioUrl;
           // The episode's own page. Nothing draws it but a link preview, and only when the note
-          // carries it — see the "put the episode link in the note" switch.
+          // carries it — see the "presents as a comment on the episode" switch.
           option.dataset.link = ep.link || "";
           // The artwork, for the same reason inverted: a picture is what a client draws when it
           // will not preview the page at all.
