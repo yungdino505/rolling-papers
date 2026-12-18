@@ -730,7 +730,8 @@ export function prepareBundle(
             where: spec.reference.tag,
             event: spec.id,
             // The label is what a reader sees, not a verb: "cannot shows with the article" is what
-            // happens when a switch's name is spliced into a sentence. The event's own name is.
+            // happens when a switch's name is spliced into a sentence, so the message names the
+            // event instead.
             message: target
               ? `nothing to point at — the ${target.label.toLowerCase()} is not included`
               : `nothing to point at — ${spec.reference.target} is not included`,
