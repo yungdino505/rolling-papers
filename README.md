@@ -38,7 +38,7 @@ browser (plain HTML, no build step)
   ignore it, or keep serving the event out of a cache, which is why there is no delete button here
   and why nothing in this repository promises removal. It matters most for a note written as a
   reply, because the thread it lands in is somebody else's.
-- **Relays from the identity** — targets are the publishing npub's own NIP-65 write relays, not a
+- **Relays from the key** — targets are the publishing npub's own NIP-65 write relays, not a
   list baked into the app.
 - **A signer, not a key** — pairing is a QR scan into any NIP-46 signer (Amber, Clave, nsec.app). Nothing signs unless you
   approve it, and the key never touches this machine.
@@ -107,12 +107,17 @@ notice is in `vendor/amy/1.22.0/LICENSE`.
 
 ## First run
 
-1. **Pair a signer** — click the button and scan the QR with your signer: Amber (Android, desktop),
-   Clave (iOS), nsec.app (web), or anything else speaking NIP-46. Tick "let your signer stop
-   asking" to pre-approve the event kinds; leave it unticked and it prompts per signature instead.
-2. **Pick an episode** — the podcast GUID, episode GUID and audio URL come from your RSS feed.
+1. **Two answers before the scan** — "Do you have a podcast?" (yes, with its RSS feed, or not yet), and
+   whether one key publishes everything or you have a host key and a show key. Neither is permanent:
+   the feed can be added later, and the second key can be paired whenever you are ready.
+2. **Pair a signer** — click the button and scan the QR with your signer: Amber (Android, desktop),
+   Clave (iOS), nsec.app (web), or anything else speaking NIP-46. If you said two keys, it asks which
+   one this is before the scan and tells your signer, so the two connections stay tellable apart in
+   its list. The name on the key is filled in from your nostr profile as the pairing lands, or
+   "My account" when there is no profile, and **Rename** in the bar changes it.
+3. **Pick an episode** — the podcast GUID, episode GUID and audio URL come from your RSS feed.
    Nothing to copy by hand.
-3. **Write, preview, publish** — the preview says in plain English what each event would contain,
+4. **Write, preview, publish** — the preview says in plain English what each event would contain,
    including "not attached to the show — this stands on its own" when it isn't.
 
 Drafts and publishes live in `~/.local/share/rolling-papers` (`%APPDATA%\rolling-papers` on
@@ -125,13 +130,14 @@ app on this machine — `config.json` and one SQLite file — while a signer ans
 Two things follow from that.
 
 **Two keys for the same show is fine.** The feed and its episode list are shared, which is what you
-want; each publish is signed by whichever identity is selected at the time, and the Published table
-records which npub sent each row instead of implying it was the current one. A draft saved from now
-on remembers the identity it was written for, and opening it selects that identity again, so a draft
-written for one key is never one press away from publishing under another.
+want; each publish is signed by whichever key is selected in the bar at the time, and the Published
+table records which npub sent each row instead of implying it was the current one. A draft remembers
+the key it was written for, and opening it selects that key again, so a draft written for one key is
+never one press away from publishing under another.
 
-**The name on a key is a label, not the key.** Each identity carries whatever name you gave it, and
-the bar shows that name beside the npub rather than instead of it. The name is yours to change with
+**The name on a key is a label, not the key.** A key's name starts as its nostr profile's name, or
+"My account" when there is no profile, and the bar shows that name beside the npub rather than
+instead of it. The name is yours to change with
 **Rename**: because it is only a label, renaming leaves the key, the id a draft records and
 everything already published exactly as they were. The show's name is a separate thing and comes
 from the feed, so a feed for one show and a key labelled something else is the normal case rather
@@ -152,7 +158,7 @@ the feed stays configured, drafts stay, and the record of what was published sta
 since the record of something already published should not vanish along with a key. Rows published
 before the app recorded which account sent them read "account not recorded". To empty the compose
 fields, remove the feed with "No podcast" in the setup panel. The relay list behaves the other way:
-it belongs to the npub (NIP-65), so switching identity switches the relays posts go to.
+it belongs to the npub (NIP-65), so switching key switches the relays posts go to.
 
 ## How it fits together
 
