@@ -84,8 +84,30 @@ const localTerms = existsSync(LOCAL_TERMS) ? readFileSync(LOCAL_TERMS, "utf8") :
 const banned = hashes(readFileSync(RULES, "utf8") + "\n" + localTerms);
 
   test("the blocklist is hashes, not words", () => {
-    expect(banned.size).toBeGreaterThan(0);
     for (const entry of banned) expect(entry).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  // An empty blocklist makes every test below it green while scanning nothing, so the size is a test
+  // of its own rather than an assertion inside another one. It stays red on a fresh clone on purpose:
+  // the words live in the gitignored list, and a clone without it cannot check anything. Skipping it
+  // instead would hand every clone a privacy guard that reports success from an empty list.
+  test("the blocklist loaded something", () => {
+    if (banned.size === 0) {
+      throw new Error(
+        "privacy scan: 0 hashes loaded, nothing was checked. scripts/banned-terms.txt is a stub and " +
+          "scripts/release-terms.local.txt is absent, so every file passed against an empty list. " +
+          "Copy the real list in before trusting a green run here.",
+      );
+    }
+  });
+
+  // The property that test asserts, on a word nobody has: what the loader takes in, and what it must
+  // never hand back. Checkable in any clone, with no real list and nothing to confirm by guessing.
+  test("the loader keeps the hash and never the word", () => {
+    const invented = "zzqqinvented";
+    const loaded = hashes(`# a comment\n${wordHash(invented)}\n\n`);
+    expect([...loaded]).toEqual([wordHash(invented)]);
+    expect([...loaded].some((entry) => entry.includes(invented))).toBe(false);
   });
 
   test("no tracked file carries a blocked word", () => {
