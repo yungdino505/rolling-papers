@@ -325,3 +325,92 @@ describe("removing an identity puts its key out of reach", () => {
     expect(calls.some((argv) => argv[0] === "logoff")).toBe(false);
   });
 });
+
+describe("renaming an identity", () => {
+  // The label is ours and the key is not. A rename must change the name and nothing else: the id
+  // is what a draft records and what a publish is filed under, so a relabelled identity can never
+  // become one press away from publishing a saved draft as a different key.
+  async function withTwoKeys() {
+    const instance = createApp({
+      dbPath: join(dir, "rename.db"),
+      port: 0,
+      runner: decoder,
+      identities: [
+        { id: "l", name: "Logues", npub: "npub1l", account: "fixture-l" },
+        { id: "w", name: "Hot Wax Club", npub: "npub1w", account: "fixture-w" },
+      ],
+    });
+    const origin = instance.server.url.origin;
+    const call = (path: string, body?: unknown) =>
+      fetch(`${origin}/api/identities/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rolling-papers-token": instance.sessionToken },
+        body: JSON.stringify(body ?? {}),
+      });
+    const list = async () => (await (await fetch(`${origin}/api/identities`)).json()).identities;
+    return { instance, call, list };
+  }
+
+  test("changes the label, keeps the id, and the list reads it back", async () => {
+    const { instance, call, list } = await withTwoKeys();
+    try {
+      const res = await call("w/name", { name: "Hot Wax Club (show)" });
+      expect(res.status).toBe(200);
+      const payload = await res.json();
+      expect(payload.identity.id).toBe("w");
+      expect(payload.identity.name).toBe("Hot Wax Club (show)");
+      expect(payload.identity.npub).toBe("npub1w");
+
+      const found = (await list()).find((i: { id: string }) => i.id === "w");
+      expect(found.name).toBe("Hot Wax Club (show)");
+      expect(found.id).toBe("w");
+      expect(found.npub).toBe("npub1w");
+    } finally {
+      instance.close();
+    }
+  });
+
+  test("a blank name is refused and the old one stands", async () => {
+    const { instance, call, list } = await withTwoKeys();
+    try {
+      expect((await call("w/name", { name: "   " })).status).toBe(400);
+      expect((await list()).find((i: { id: string }) => i.id === "w").name).toBe("Hot Wax Club");
+    } finally {
+      instance.close();
+    }
+  });
+
+  test("a name another key already has is refused, in any case", async () => {
+    const { instance, call } = await withTwoKeys();
+    try {
+      const res = await call("w/name", { name: "logues" });
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe("name_taken");
+    } finally {
+      instance.close();
+    }
+  });
+
+  test("an identity that is not there is a 404", async () => {
+    const { instance, call } = await withTwoKeys();
+    try {
+      expect((await call("nope/name", { name: "X" })).status).toBe(404);
+    } finally {
+      instance.close();
+    }
+  });
+
+  test("without the session token it is refused", async () => {
+    const { instance } = await withTwoKeys();
+    try {
+      const res = await fetch(`${instance.server.url.origin}/api/identities/w/name`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "X" }),
+      });
+      expect(res.status).toBe(403);
+    } finally {
+      instance.close();
+    }
+  });
+});

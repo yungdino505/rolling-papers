@@ -124,6 +124,13 @@ records which npub sent each row instead of implying it was the current one. A d
 on remembers the identity it was written for, and opening it selects that identity again, so a draft
 written for one key is never one press away from publishing under another.
 
+**The name on a key is a label, not the key.** Each identity carries whatever name you gave it, and
+the bar shows that name beside the npub rather than instead of it. The name is yours to change with
+**Rename**: because it is only a label, renaming leaves the key, the id a draft records and
+everything already published exactly as they were. The show's name is a separate thing and comes
+from the feed, so a feed for one show and a key labelled something else is the normal case rather
+than a mismatch.
+
 **Two keys for two different shows wants a second data folder.** There is one feed per install, so a
 second account would see the first show's episodes and would stamp that show's GUID into what it
 publishes — the kind of thing you would not notice until a note was already out. A second copy with

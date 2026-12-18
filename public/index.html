@@ -58,6 +58,9 @@
       .identity-label { font-family: var(--font-label); font-size: 0.72rem; text-transform: uppercase;
                         letter-spacing: 0.1em; color: var(--muted); }
       .identity-options { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; }
+      /* The label and its two actions are one row; the key's own line is the next, always. Otherwise
+         the note and the buttons decide the wrapping between them and the bar reads as scattered. */
+      #identity-note { flex-basis: 100%; }
       .identity-options button { border: 0; border-radius: 0; box-shadow: none; background: transparent;
                                  color: var(--ink); padding: 0.35rem 0.8rem; font-size: 0.85rem; }
       .identity-options button + button { border-left: 1px solid var(--rule); }
@@ -180,10 +183,17 @@
         </p>
 
         <div id="setup-name-step">
-          <label for="setup-name">What should this account be called?</label>
-          <input id="setup-name" type="text" placeholder="e.g. My Show" />
+          <!-- "What should this account be called?" with "e.g. My Show" invited a show's name
+               into a field that labels a key. The bar then puts that label right beside the npub,
+               and someone whose show and signing key are different things read the two as one
+               mismatched identity. So name the key, and say which of the two this is. -->
+          <label for="setup-name">What should this signing key be called?</label>
+          <input id="setup-name" type="text" placeholder="e.g. main key" />
           <p class="hint" id="setup-name-result" style="margin:0.35rem 0 0">
             Just the label on the switch — your npub is what clients see.
+          </p>
+          <p class="hint" style="margin:0.3rem 0 0">
+            A label for the key, not for the show: the show's name comes from its feed.
           </p>
         </div>
 
@@ -243,12 +253,15 @@
       <div id="identity-bar" class="identity-bar" hidden>
         <span class="identity-label">Publishing as</span>
         <div id="identity-options" class="identity-options"></div>
-        <span id="identity-note" class="hint"></span>
+        <!-- A label you own, beside a key you don't. Without this the only way out of a label
+             that reads like the show's name is removing the identity and pairing again. -->
+        <button type="button" class="ghost" id="identity-rename" hidden>Rename</button>
         <button type="button" class="ghost" id="identity-remove" hidden>Remove</button>
         <!-- Only ever visible beside an existing identity, so it says what it is for. "Pair a signer"
              here read as a step the person had skipped, and pressing it asks the signer to connect a
              key it already holds — which is the refusal that sent one of them looking for a logout. -->
         <button type="button" class="ghost" id="pair-btn" style="margin-left:auto">Pair another signer</button>
+        <span id="identity-note" class="hint"></span>
       </div>
 
       <aside id="amy-missing" class="fail" hidden>
@@ -405,6 +418,8 @@
       /** The last preview payload, so a feed name that arrives late can be drawn into it. */
       let lastPreview = null;
 
+      /** True while the bar is asking for a new label on the selected key. */
+      let renaming = false;
       const statusEl = document.getElementById("status");
       const eventsEl = document.getElementById("events");
       const contextEl = document.getElementById("context-fields");
@@ -432,15 +447,52 @@
         return shown.join(" + ") + extra;
       }
 
-      function renderIdentities() {        const bar = document.getElementById("identity-bar");
+      /**
+       * The bar names two different things and used to leave the difference to the reader: a label
+       * that is ours and editable, and a key that is neither. A show's name typed into the label
+       * reads as the key's name, so the key now says it is the key, and the label can be changed
+       * without touching what signs or which id a draft points at.
+       */
+      function renderIdentities() {
+        const bar = document.getElementById("identity-bar");
         const options = document.getElementById("identity-options");
-        const note = document.getElementById("identity-note");
+        const renameBtn = document.getElementById("identity-rename");
+        const removeBtn = document.getElementById("identity-remove");
         if (!identities.length) {
           bar.hidden = true;
           return;
         }
         bar.hidden = false;
         options.innerHTML = "";
+
+        if (renaming && selectedIdentity) {
+          const input = el("input", { type: "text", maxLength: 60 });
+          input.value = selectedIdentity.name;
+          input.setAttribute("aria-label", "New name for this signing key");
+          const save = el("button", { type: "button", textContent: "Save" });
+          const cancel = el("button", { type: "button", className: "ghost", textContent: "Cancel" });
+          const commit = () => renameSelected(input.value);
+          const stop = () => {
+            renaming = false;
+            renderIdentities();
+          };
+          save.addEventListener("click", commit);
+          cancel.addEventListener("click", stop);
+          input.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") commit();
+            if (event.key === "Escape") stop();
+          });
+          options.appendChild(input);
+          options.appendChild(save);
+          options.appendChild(cancel);
+          renameBtn.hidden = true;
+          removeBtn.hidden = true;
+          paintIdentityNote();
+          input.focus();
+          input.select();
+          return;
+        }
+
         for (const identity of identities) {
           const button = el("button", { type: "button", textContent: identity.name });
           button.setAttribute("aria-pressed", String(identity.id === selectedIdentity?.id));
@@ -452,17 +504,70 @@
           });
           options.appendChild(button);
         }
-        // Only offered once there is something to remove, so a fresh install never shows it.
-        document.getElementById("identity-remove").hidden = !selectedIdentity;
-        note.textContent =
-          shortNpub(selectedIdentity?.npub) +
-          " · " +
-          (selectedIdentity?.note ? selectedIdentity.note + " · " : "") +
-          (selectedIdentity?.relaysFromPubkey
-            ? `${relaysShown.length} relays from its NIP-65 list`
-            : `${relaysShown.length} fallback relays (no NIP-65 list found)`);
-        if (selectedIdentity?.unavailable)
-          note.textContent = shortNpub(selectedIdentity.npub) + " · relay list unavailable — amy is not installed";
+        // Both only once there is something to act on, so a fresh install never shows them.
+        renameBtn.hidden = !selectedIdentity;
+        removeBtn.hidden = !selectedIdentity;
+        paintIdentityNote();
+      }
+
+      /**
+       * "1 relays" was one of the small wrongs that make a line look unreliable. Counts agree with
+       * their noun, and the key is introduced as a key rather than as a bare string.
+       */
+      function relayCount(n) {
+        return `${n} relay${n === 1 ? "" : "s"}`;
+      }
+
+      function paintIdentityNote() {
+        const note = document.getElementById("identity-note");
+        if (!note) return;
+        const key = `signing key ${shortNpub(selectedIdentity?.npub)}`;
+        if (selectedIdentity?.unavailable) {
+          note.textContent = `${key} · relay list unavailable — amy is not installed`;
+          return;
+        }
+        const from = selectedIdentity?.relaysFromPubkey
+          ? `${relayCount(relaysShown.length)} from its NIP-65 list`
+          : `${relayCount(relaysShown.length)}, fallback (no NIP-65 list found)`;
+        note.textContent = [key, selectedIdentity?.note, from].filter(Boolean).join(" · ");
+      }
+
+      /**
+       * A rename is a label change and nothing else: the id is what a draft records and what a
+       * publish is filed under, so it stays put and no saved draft can end up pointing at another
+       * key. The server owns the rules; this only reports what it answered.
+       */
+      async function renameSelected(raw) {
+        if (!selectedIdentity) return;
+        const name = String(raw ?? "").trim().slice(0, 60);
+        if (!name) {
+          showStatus("A name is needed — it is the label on that key, and the key has no name of its own.", false);
+          return;
+        }
+        const id = selectedIdentity.id;
+        const before = selectedIdentity.name;
+        const res = await writeFetch(`/api/identities/${encodeURIComponent(id)}/name`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        if (!res.ok) {
+          const payload = await res.json().catch(() => ({}));
+          showStatus(
+            payload.error === "name_taken"
+              ? "Another key in this list already has that name. Two labels the same would make the switch ambiguous at publish time."
+              : "Could not rename it: " + (payload.detail || payload.error || res.status),
+            false,
+          );
+          return;
+        }
+        renaming = false;
+        await loadIdentities();
+        await loadSetup();
+        showStatus(
+          `Renamed “${before}” to “${name}”. The key itself did not change, and no draft or published note was touched.`,
+          true,
+        );
       }
 
       /**
@@ -1151,7 +1256,7 @@
         // Both branches, always. Writing only the "has identity" case left the panel saying
         // "Publishing as X" after a logout, with no way back to pairing until a restart.
         identityResult.textContent = setup.hasIdentity
-          ? `Publishing as ${setup.identities[0].name} (${setup.identities[0].npub.slice(0, 12)}…)`
+          ? `Publishing as “${setup.identities[0].name}” — signing key ${shortNpub(setup.identities[0].npub)}`
           : "Then pair a signer.";
         document.getElementById("setup-pair-row").hidden = Boolean(setup.hasIdentity);
         return setup;
@@ -1502,6 +1607,11 @@
         renderActions();
         document.getElementById("feed-retry")?.addEventListener("click", () => loadFeed({ refresh: true }));
         document.getElementById("pair-btn").addEventListener("click", startPairing);
+
+        document.getElementById("identity-rename").addEventListener("click", () => {
+          renaming = true;
+          renderIdentities();
+        });
 
         document.getElementById("identity-remove").addEventListener("click", async () => {
           if (!selectedIdentity) return;

@@ -13,7 +13,10 @@ import { dataDir, env } from "./paths";
 
 export interface Identity {
   id: string;
-  /** Shown on the switch. */
+  /**
+   * Shown on the switch. A label on the key, changeable at any time, and never the key itself —
+   * which is why a show's name typed here can look like a mismatch beside the npub.
+   */
   name: string;
   /** The publisher. Its NIP-65 list decides where events go. */
   npub: string;
@@ -118,4 +121,18 @@ export function upsertIdentity(identity: Identity): Settings {
   const settings = loadSettings();
   const others = settings.identities.filter((i) => i.npub !== identity.npub);
   return saveSettings({ identities: [...others, identity] });
+}
+
+/**
+ * Change what an identity is called, and nothing else. The id is what drafts record and what a
+ * publish is filed under, so it stays exactly as it was: a rename can never point a saved draft
+ * at a different key. Returns undefined when there is no such identity.
+ */
+export function renameIdentity(id: string, name: string): Identity | undefined {
+  const settings = loadSettings();
+  const target = settings.identities.find((i) => i.id === id);
+  if (!target) return undefined;
+  const renamed: Identity = { ...target, name };
+  saveSettings({ identities: settings.identities.map((i) => (i.id === id ? renamed : i)) });
+  return renamed;
 }

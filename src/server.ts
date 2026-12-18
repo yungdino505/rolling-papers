@@ -7,6 +7,7 @@
 //   GET  /api/lane                the lane: episode facts + the events a bundle can contain
 //   GET  /api/feed                the show's real GUIDs, so nothing is retyped
 //   GET  /api/identities          who can publish, and where each npub actually publishes
+//   POST /api/identities/:id/name rename the label on a key; the id and the key do not change
 //   GET  /api/drafts              recent bundles
 //   POST /api/drafts              validate + save a bundle; 400 with per-event errors
 //   GET  /api/drafts/:id          one bundle
@@ -30,6 +31,7 @@ import { laneFor, lanes } from "./config";
 import {
   accountName,
   loadSettings,
+  renameIdentity,
   saveSettings,
   setupState,
   upsertIdentity,
@@ -116,6 +118,11 @@ export function createApp(options: AppOptions = {}) {
    * (tests), where there is no config file to rewrite.
    */
   const removedIdentities = new Set<string>();
+  /**
+   * The same problem for a rename, which is a label change rather than a removal. The config write
+   * is the durable half; this keeps the new label visible when the list itself came in as options.
+   */
+  const renamedIdentities = new Map<string, string>();
 
   async function resolveIdentity(id?: string): Promise<Identity | undefined> {
     if (identityList().length === 0) return undefined;
@@ -128,7 +135,9 @@ export function createApp(options: AppOptions = {}) {
 
   function identityList(): Identity[] {
     const base = options.identities ?? loadSettings().identities;
-    return base.filter((i) => !removedIdentities.has(i.id));
+    return base
+      .filter((i) => !removedIdentities.has(i.id))
+      .map((i) => (renamedIdentities.has(i.id) ? { ...i, name: renamedIdentities.get(i.id)! } : i));
   }
 
   function fallbackRelays(): string[] {
@@ -350,6 +359,30 @@ export function createApp(options: AppOptions = {}) {
         if (!name) return json({ ok: false, error: "bad_name" }, 400);
         saveSettings({ identityName: name });
         return json({ ok: true, name });
+      }
+
+      // A name is a label on a key, not a key. Two identities sharing one label would make the
+      // switch ambiguous, which is the one thing this bar exists to prevent at publish time.
+      if (req.method === "POST" && path.startsWith("/api/identities/") && path.endsWith("/name")) {
+        const id = decodeURIComponent(path.slice("/api/identities/".length, -"/name".length));
+        const target = identityList().find((i) => i.id === id);
+        if (!target) {
+          return json({ ok: false, error: "no_such_identity" }, 404);
+        }
+        const body = (await readJson<{ name?: string }>(req)) ?? {};
+        const name = (body.name ?? "").trim().slice(0, 60);
+        if (!name) {
+          return json({ ok: false, error: "bad_name", detail: "a name labels the key, so it cannot be empty" }, 400);
+        }
+        const taken = identityList().some((i) => i.id !== id && i.name.toLowerCase() === name.toLowerCase());
+        if (taken) {
+          return json({ ok: false, error: "name_taken", detail: "another key in this list already has that name" }, 409);
+        }
+        // The durable write may find nothing to write when the list came in as options (tests,
+        // fixtures) rather than from a config file — the override above answers either way.
+        renameIdentity(id, name);
+        renamedIdentities.set(id, name);
+        return json({ ok: true, identity: identityList().find((i) => i.id === id) });
       }
 
       if (req.method === "GET" && path === "/api/identities") {        const out = [];
