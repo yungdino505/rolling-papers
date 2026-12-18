@@ -1,0 +1,60 @@
+#!/bin/sh
+# Pre-push guard for the public repository.
+#
+# A push to a public repo is the one operation in this project that cannot be undone, and this branch
+# of the project has an orphan history on purpose: the 139-commit development history lives in the
+# private `rolling-papers-archive` repo. The accident this guards against is that history arriving here
+# — by pushing an archive branch, by pushing a stale clone whose remote still says `rolling-papers`,
+# or by force-pushing over `main`.
+#
+# Allowed: fast-forward pushes to main, whose history contains the public root commit.
+# Refused: any other ref, any deletion, any non-fast-forward, and any branch that does not descend from
+# the root.
+#
+# It is installed by `bun install`, which sets core.hooksPath to scripts/hooks. Override only if you
+# understand exactly what you are publishing; `--no-verify` is not a shortcut here.
+
+PUBLIC_ROOT=961010c416431ccb529c64af5af120c5a674362d
+ZERO=0000000000000000000000000000000000000000
+
+remote_url="$2"
+case "$remote_url" in
+  *yungdino505/rolling-papers.git | *yungdino505/rolling-papers) ;;
+  *) exit 0 ;;   # some other remote; not this repo's business
+esac
+
+status=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # deletions
+  if [ "$local_sha" = "$ZERO" ]; then
+    echo "pre-push: refusing to delete $remote_ref from the public repo." >&2
+    status=1
+    continue
+  fi
+
+  # main only
+  if [ "$remote_ref" != "refs/heads/main" ]; then
+    echo "pre-push: refusing to push $remote_ref — the public repo takes main only." >&2
+    echo "          if this branch belongs to the development history, it goes to rolling-papers-archive." >&2
+    status=1
+    continue
+  fi
+
+  # the history must contain the public root, or it is not this project's history
+  if ! git merge-base --is-ancestor "$PUBLIC_ROOT" "$local_sha" 2>/dev/null; then
+    echo "pre-push: refusing — this branch does not descend from the public root $PUBLIC_ROOT." >&2
+    status=1
+    continue
+  fi
+
+  # fast-forward only
+  if [ "$remote_sha" != "$ZERO" ]; then
+    if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+      echo "pre-push: refusing a non-fast-forward push to main. History here is not rewritten." >&2
+      status=1
+      continue
+    fi
+  fi
+done
+
+exit "$status"
