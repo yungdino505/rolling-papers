@@ -16,6 +16,7 @@
 
 PUBLIC_ROOT=961010c416431ccb529c64af5af120c5a674362d
 ZERO=0000000000000000000000000000000000000000
+root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 
 remote_url="$2"
 case "$remote_url" in
@@ -61,8 +62,26 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   echo "pre-push: these commit messages are about to be public:"
   if [ "$remote_sha" != "$ZERO" ]; then
     git log --format="  %h %s" "$remote_sha..$local_sha"
+    range="$remote_sha..$local_sha"
   else
     git log --format="  %h %s" "$local_sha"
+    range="$local_sha"
+  fi
+
+  # That list is a person's check, and the person who wrote the messages is the one least likely to
+  # spot a name in them. This one cannot be talked out of it. It reads the same list through the same
+  # loader as the file scan, because the list holds lowercase hashes and a capitalised or possessive
+  # spelling misses a raw hash.
+  if ! command -v bun > /dev/null 2>&1; then
+    echo "pre-push: refusing — bun is not on PATH, so the commit messages in this push were not scanned." >&2
+    status=1
+    continue
+  fi
+  if ! bun "$root/scripts/message-scan.ts" "$range"; then
+    echo "pre-push: refusing. A commit message in this push carries a blocked word." >&2
+    echo "           Amend the message, or add a reviewed line to scripts/banned-terms.txt." >&2
+    status=1
+    continue
   fi
 done
 

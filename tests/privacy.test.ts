@@ -6,25 +6,13 @@
 // word in CI output would undo the point of the blocklist.
 
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
-
-const ROOT = join(import.meta.dir, "..");
-const RULES = join(ROOT, "scripts", "banned-terms.txt");
+import { hashes, loadBlocklist, ROOT, spellings, wordHash } from "./blocklist";
 
 /** Directories that are build output, dependencies or scratch — never shipped, never scanned. */
 const SKIP = new Set([".git", "node_modules", "out", "dist", "vendor", ".bun", "coverage", ".cache"]);const MAX_BYTES = 2 * 1024 * 1024;
-
-function hashes(text: string): Set<string> {
-  return new Set(
-    text
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0 && !line.startsWith("#")),
-  );
-}
 
 function files(dir: string, found: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -39,24 +27,6 @@ function files(dir: string, found: string[] = []): string[] {
     found.push(path);
   }
   return found;
-}
-
-function wordHash(word: string): string {
-  return createHash("sha256").update(word.toLowerCase()).digest("hex").slice(0, 16);
-}
-
-/**
- * Every spelling of a token that has to be checked, not just the one the regex happened to grab.
- *
- * Hashing whole tokens is not enough, and the gap is easy to miss: a blocked word in the possessive
- * is one token, "<word>'s", and its hash matches nothing. Punctuation and possessive endings are
- * stripped here as well, so the check is about the word, not about how it was typed.
- */
-function spellings(word: string): string[] {
-  const raw = word.toLowerCase();
-  const bare = raw.replace(/[’']s$/, "").replace(/[^a-z0-9]/g, "");
-  const pieces = bare.split(/[^a-z0-9]+/).filter(Boolean);
-  return [...new Set([raw, bare, ...pieces])];
 }
 
 /** Words per line, so a hit can name a line number without quoting the text. */
@@ -80,9 +50,7 @@ function scan(file: string, banned: Set<string>): number[] {
 describe("nothing we would not publish", () => {
   // The tracked file is a stub; the real list is gitignored (a tracked list of prefixes of
 // guessable words is a confirmation oracle). Read it when this clone has one.
-const LOCAL_TERMS = join(ROOT, "scripts", "release-terms.local.txt");
-const localTerms = existsSync(LOCAL_TERMS) ? readFileSync(LOCAL_TERMS, "utf8") : "";
-const banned = hashes(readFileSync(RULES, "utf8") + "\n" + localTerms);
+const banned = loadBlocklist();
 
   test("the blocklist is hashes, not words", () => {
     for (const entry of banned) expect(entry).toMatch(/^[0-9a-f]{16}$/);

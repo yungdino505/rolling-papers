@@ -7,6 +7,12 @@
 #
 #   tests/privacy.test.ts     every tracked file, failing with the file and line, never the word
 #   scripts/verify-release.sh the shipped archive, plus a literal sweep when a terms file is given
+#   scripts/message-scan.ts   the commit messages in a push, run by the pre-push hook
+#
+# The rule it enforces is about who we are, not only about one person: neither an owner's name nor a
+# working agent's goes into a tracked file or a commit message. Both belong here, and the header says
+# so because a reader who takes this for a home-path-and-handle list will leave the second kind out
+# of their clone's copy.
 #
 # A fresh clone therefore has no list and checks nothing: seed it before you publish.
 #
