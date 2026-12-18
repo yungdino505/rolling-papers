@@ -38,4 +38,8 @@ if ! bun test tests/privacy.test.ts >/tmp/pre-commit-privacy.log 2>&1; then
   echo "The line above is file:line. Fix the copy, do not add the word here." >&2
   exit 1
 fi
+# A commit only passes through this hook and nothing else, so say what it was: one file, not the suite.
+# A person who reads silence as "the tests ran" is wrong in the other direction, and a worktree with no
+# bun install fails most of the suite while this still passes.
+echo "pre-commit: privacy only, one file — not the test suite." >&2
 exit 0
