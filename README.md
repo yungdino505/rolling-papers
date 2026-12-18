@@ -29,6 +29,8 @@ browser (plain HTML, no build step)
   upload), and picking an episode fills in its artwork from the feed. It goes in the note's body, so
   it draws even in a client that will not preview the page — the comments under an episode, for one.
   Clear the field for a note meant as a reply.
+- **The note reads as prose** — the tags that file it under your show and episode travel in the
+  event, not as `#words` stamped into the text. What you wrote is what the reader reads.
 - **Shop items** — NIP-99 classified listings (kind 30402) with price, currency, images and
   categories, plus an optional announcement note for an episode's comment thread.
 - **Per-relay truth** — a publish reports which relays accepted and which refused, by name and
@@ -40,6 +42,10 @@ browser (plain HTML, no build step)
   reply, because the thread it lands in is somebody else's.
 - **Relays from the key** — targets are the publishing npub's own NIP-65 write relays, not a
   list baked into the app.
+- **A credit line you can leave off** — one switch, "made with Rolling Papers", adds a `client` tag
+  naming the app. Only a client that reads NIP-89 draws it, it is off by default, and it is your key's
+  own word about the tool it used rather than proof the app wrote the event. Nothing already published
+  changes.
 - **A signer, not a key** — pairing is a QR scan into any NIP-46 signer (Amber, Clave, nsec.app). Nothing signs unless you
   approve it, and the key never touches this machine.
 
@@ -63,6 +69,12 @@ If the answer is bad: an older amy (`AMY_ROOT=<path to an amy checkout or unpack
 not need AVX2, but that is untested here, so treat it as something to try rather than a fix. The
 worked alternative is a machine that has it. The real fix is the in-process JS signer parked in
 `docs/DESIGN.md`, which needs no native code.
+
+**What has actually been run on Linux.** The 1.0.7 Linux archive was downloaded, checked against its
+`SHA256SUMS.txt`, unpacked and started on Ubuntu 26.04 on 18 December 2026, where it answered on
+`127.0.0.1:8787`, found the bundled amy and opened a pairing offer. What that does not cover is a
+completed pairing, so no note has been signed or published from Linux yet, and nobody has watched the
+page in a Linux browser.
 
 ## Install
 
@@ -95,10 +107,11 @@ file is the one that was built.
 A downloader cannot check a compiled binary against the source they can read, so the pair is published
 with a checksum file: compare it before you run anything. It is the same number the build printed.
 
-It opens `http://127.0.0.1:8787` itself. Set `ROLLING_PAPERS_NO_BROWSER=1` to stop that, and
-`AMY_ROOT`, `ROLLING_PAPERS_DATA_DIR`, `ROLLING_PAPERS_DB`, `ROLLING_PAPERS_FEED_URL`,
-`ROLLING_PAPERS_RELAYS` to override amy's location, the data folder or database file, the feed, or
-the relay fallback.
+It opens `http://127.0.0.1:8787` itself on Windows and macOS. On Linux it makes one attempt with
+`xdg-open` and says nothing if that fails, so on a headless machine set `ROLLING_PAPERS_NO_BROWSER=1`
+and use the address. `AMY_ROOT`, `ROLLING_PAPERS_DATA_DIR`, `ROLLING_PAPERS_DB`,
+`ROLLING_PAPERS_FEED_URL`, `ROLLING_PAPERS_RELAYS` override amy's location, the data folder or
+database file, the feed, or the relay fallback.
 
 **If you already have amy**, the app prefers yours: `AMY_ROOT`, then the bundled copy, then whatever
 is on `PATH`. That order is about trust — a copy you installed is a copy you chose. The bundled one is
@@ -117,8 +130,9 @@ notice is in `vendor/amy/1.22.0/LICENSE`.
    "My account" when there is no profile, and **Rename** in the bar changes it.
 3. **Pick an episode** — the podcast GUID, episode GUID and audio URL come from your RSS feed.
    Nothing to copy by hand.
-4. **Write, preview, publish** — the preview says in plain English what each event would contain,
-   including "not attached to the show — this stands on its own" when it isn't.
+4. **Write, preview, publish** — the preview says in plain English what each event would contain: one
+   line per thing that would be signed, "not included" on anything you switched off, and then the text
+   as the reader receives it beside the tags it would carry.
 
 Drafts and publishes live in `~/.local/share/rolling-papers` (`%APPDATA%\rolling-papers` on
 Windows). There is no macOS archive; the code has a macOS data path for a from-source run, untested.
@@ -157,7 +171,7 @@ ROLLING_PAPERS_DATA_DIR=~/.local/share/rolling-papers-show2 ./rolling-papers
 the feed stays configured, drafts stay, and the record of what was published stays — deliberately,
 since the record of something already published should not vanish along with a key. Rows published
 before the app recorded which account sent them read "account not recorded". To empty the compose
-fields, remove the feed with "No podcast" in the setup panel. The relay list behaves the other way:
+fields, remove the feed with "No podcast feed" in the setup panel. The relay list behaves the other way:
 it belongs to the npub (NIP-65), so switching key switches the relays posts go to.
 
 ## How it fits together
@@ -201,7 +215,7 @@ If you install amy yourself, that's the copy used: `AMY_ROOT`, then `vendor/amy/
 
 ```sh
 bun install
-bun test         # 156 tests
+bun test         # 220 tests in 15 files
 bun run dev      # http://127.0.0.1:8787
 bun run dist     # release archives for linux-x64 and windows-x64
 sh scripts/verify-release.sh out/dist/*.tar.gz   # everything a published archive must pass, in one pass
@@ -209,6 +223,11 @@ scripts/restart  # after a change: kill the server on 8787 and start a fresh one
 ```
 
 No native modules, no generated code, no build step for the app itself.
+
+**The suite needs amy as well as `bun install`.** One test signs a real event to prove the client tag
+survives the command line, so a checkout with no `vendor/amy/<version>` and no `AMY_ROOT` reports a
+failure that reads exactly like broken code. Point `AMY_ROOT` at an unpacked amy, for example
+`.cache/amy/<platform>/<version>` in a build checkout, and read the count again.
 
 **Before an archive goes out**, `scripts/verify-release.sh` reads it twice — once for the member
 headers, once to unpack — and checks the rest against that one tree: the digest in `SHA256SUMS.txt`,

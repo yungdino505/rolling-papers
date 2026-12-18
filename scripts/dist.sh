@@ -61,6 +61,13 @@ done
 
 for d in linux win; do
   cp LICENSE THIRD-PARTY.md IM-FELL-ENGLISH-OFL.txt README.md "$OUT/$d/"
+  # Line endings. A build tree is usually a Windows checkout, so these copies carry CRLF while the
+  # committed blobs carry LF: every one of them shipped with a carriage return on every line, and only
+  # the two generated files below escaped it. Nothing breaks, and the archive stops agreeing with the
+  # tag byte for byte, which is the kind of difference a reader notices before we do.
+  for f in "$OUT/$d"/*.md "$OUT/$d"/*.txt "$OUT/$d"/LICENSE; do
+    tr -d '\r' < "$f" > "$f.lf" && mv "$f.lf" "$f"
+  done
 done
 # The unpack instruction names the archive it travels in, so it has to carry that archive's version:
 # a 1.0.0 tarball telling the user to unpack 0.1.0 fails on the first command they run, and nothing
