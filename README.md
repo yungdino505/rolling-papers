@@ -6,6 +6,10 @@ app, with a signer that holds the key instead of this program.
 It is an **outbox**, not a feed client. Drafts live in one SQLite file; signed events are build
 artifacts; publishing is a decision you make, not something the app does at you.
 
+Clients differ in what they show, and none of them are doing anything wrong: some read only the text,
+some draw a card from a link, some file a note under an episode. The defaults here are picked so a post
+survives all of them, because how a client shows one is not ours to decide.
+
 ```
 browser (plain HTML, no build step)
   → Bun server on 127.0.0.1:8787      drafts, SQLite, lane validation, relay lookup
@@ -41,7 +45,8 @@ browser (plain HTML, no build step)
   and why nothing in this repository promises removal. It matters most for a note written as a
   reply, because the thread it lands in is somebody else's.
 - **Relays from the key** — targets are the publishing npub's own NIP-65 write relays, not a
-  list baked into the app.
+  list baked into the app. Where those are is a different question from where a reader looks: a client
+  reads from its own set and yours, so a relay you did not publish to cannot serve the post.
 - **A credit line you can leave off** — one switch, "made with Rolling Papers", adds a `client` tag
   naming the app. Only a client that reads NIP-89 draws it, it is off by default, and it is your key's
   own word about the tool it used rather than proof the app wrote the event. Nothing already published
@@ -203,6 +208,9 @@ And behind all of that, the signer asks (or has been told not to). This program 
 signatures; it never holds a key.
 
 ## Why amy
+
+The CLI ships a finished event well. This app is everything before and after that: the feed, the
+drafts, the checks, the record.
 
 Protocol work — signing, event construction, relay auth, the parts that fail silently — belongs
 to a maintained implementation rather than to this app. `amy` is Amethyst's CLI, MIT, and speaks
