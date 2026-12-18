@@ -72,14 +72,14 @@ No Bun, no build step, no Java to find, nothing downloaded at runtime — amy tr
 ```sh
 # Linux: keep the folder structure, the binary looks for vendor/amy beside itself
 sha256sum -c SHA256SUMS.txt --ignore-missing
-mkdir -p rolling-papers && tar xzf rolling-papers-1.0.4-linux-x64.tar.gz -C rolling-papers
+mkdir -p rolling-papers && tar xzf rolling-papers-1.0.5-linux-x64.tar.gz -C rolling-papers
 cd rolling-papers && ./rolling-papers
 ```
 
 ```powershell
 # Windows: unpack the .tar.gz anywhere, then run rolling-papers.exe
 New-Item -ItemType Directory -Force -Path rolling-papers | Out-Null
-tar -xf rolling-papers-1.0.4-windows-x64.tar.gz -C rolling-papers
+tar -xf rolling-papers-1.0.5-windows-x64.tar.gz -C rolling-papers
 .\rolling-papers\rolling-papers.exe
 ```
 
@@ -201,7 +201,7 @@ unpack instructions are proved rather than proofread. It prints counts and file 
 strings it matched: a tool that echoes what it found puts the finding in a transcript, which is the
 thing being avoided. `sh scripts/verify-release.sh --help` for the rest.
 
-`--published yungdino505/rolling-papers:v1.0.4` adds the one outward check: it compares each
+`--published yungdino505/rolling-papers:v1.0.5` adds the one outward check: it compares each
 archive with the digest GitHub serves for that tag, by name and digest, in one small API request.
 That is the difference between "this file is sound" and "this is the file on the release" — and
 the second is the one that was wrong once.
