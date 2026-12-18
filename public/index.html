@@ -285,10 +285,16 @@
       <form id="form" novalidate>
         <fieldset id="episode-fieldset">
           <legend>Episode</legend>
-          <label for="episode-picker">Pick an episode <span class="hint" id="feed-hint">— from your RSS feed</span></label>
+          <label for="episode-picker">Pick an episode <span class="hint" id="feed-hint">reading your feed…</span></label>
           <select id="episode-picker">
             <option value="">— choose, or fill the ids below by hand —</option>
           </select>
+          <!-- Shown only when the feed did not answer. Before this the failure was silent and the
+               empty form looked like the app's fault, with no way to ask again but a restart. -->
+          <p class="hint" id="feed-retry-row" hidden style="margin:0.5rem 0 0">
+            Could not read your feed — check the connection, or the feed address in the setup panel.
+            <button type="button" class="ghost" id="feed-retry" style="margin-left:0.4rem; padding:0.25rem 0.7rem; font-size:0.8rem">Try again</button>
+          </p>
           <div id="context-fields"></div>
         </fieldset>
 
@@ -380,6 +386,22 @@
        * substitute for it: a guid typed by hand has no entry and stays exactly as typed.
        */
       let feedNames = new Map();
+      /**
+       * Event id → the picture this app put in its field when an episode was picked. Kept so going
+       * back to "choose" can take that picture away again without touching one typed by hand.
+       */
+      let picturesFromPick = new Map();
+      /**
+       * What the picker's line says while the two boot requests are still out. The feed's answer is
+       * the text; the signer's is a suffix, because they are separate requests and used to land
+       * seconds apart with nothing on screen saying why nothing was there yet.
+       */
+      let feedStatus = "reading your feed…";
+      let signerPending = true;
+      function paintFeedHint() {
+        const hint = document.getElementById("feed-hint");
+        if (hint) hint.textContent = feedStatus + (signerPending ? " · checking your signer…" : "");
+      }
       /** The last preview payload, so a feed name that arrives late can be drawn into it. */
       let lastPreview = null;
 
@@ -753,65 +775,125 @@
         if (!opts.skipPreview) fetchPreview();
       }
 
-      async function loadFeed() {
+      /**
+       * The feed, and what the line beside the picker says while it is on its way.
+       *
+       * The request was always there; what was missing was any word that it was still working, so an
+       * empty first second read as "it did not populate". `refresh` is the Try-again button: the
+       * answer is cached, and a feed that failed once used to stay failed.
+       */
+      async function feedFromServer(refresh) {
         try {
-          const feed = await (await fetch("/api/feed")).json();
-          const picker = document.getElementById("episode-picker");
-          // Replacing the list rather than appending to it: this runs again after a feed is
-          // added, and a picker that lists every episode twice is worse than an empty one.
-          for (const old of picker.querySelectorAll("option[data-episode]")) old.remove();
-          picker.value = "";
-          document.getElementById("feed-hint").textContent =
-            feed.title ? `— from “${feed.title}” (${feed.episodes.length} episodes)` : "— from your RSS feed";
-          // Rebuilt with the picker, so the preview can never name an episode this feed has
-          // stopped listing.
-          feedNames = new Map();
-          if (feed.podcastGuid && feed.title) feedNames.set(feed.podcastGuid, feed.title);
-          for (const ep of feed.episodes) {
-            const option = el("option", { value: ep.guid }, `${ep.title}${ep.published ? " · " + new Date(ep.published).toLocaleDateString() : ""}`);
-            option.dataset.audio = ep.audioUrl;
-            // The episode's own page. Nothing draws it but a link preview, and only when the note
-            // carries it — see the "put the episode link in the note" switch.
-            option.dataset.link = ep.link || "";
-            // The artwork, for the same reason inverted: a picture is what a client draws when it
-            // will not preview the page at all.
-            option.dataset.image = ep.image || "";
-            option.dataset.episode = "1";
-            picker.appendChild(option);
-            if (ep.guid && ep.title) feedNames.set(ep.guid, ep.title);
-          }
-          // The names arrive after the preview on a fresh load. Re-rendering the payload we already
-          // have puts them in without asking the server the same question twice.
-          if (lastPreview) renderPreviewPayload(lastPreview);
-          if (lane.context.some((f) => f.key === "podcastGuid") && feed.podcastGuid && !bundle.context.podcastGuid) {
-            bundle.context.podcastGuid = feed.podcastGuid;
-            renderContext();
-          }
-          picker.addEventListener("change", () => {
-            const chosen = picker.selectedOptions[0];
-            if (!chosen || !chosen.value) return;
-            bundle.context.itemGuid = chosen.value;
-            bundle.context.audioUrl = chosen.dataset.audio || "";
-            bundle.context.episodeLink = chosen.dataset.link || "";
-            if (feed.podcastGuid) bundle.context.podcastGuid = feed.podcastGuid;
-            // The picture belongs to the episode, so picking one brings it along — into the field,
-            // not behind a switch: it is editable and clearable, and the preview below the card
-            // shows exactly what a reader gets either way. Written into whichever events declare an
-            // `image` field, so a second lane that gains one does not need code here.
-            for (const spec of lane.events) {
-              if (!spec.fields.some((f) => f.key === "image")) continue;
-              const state = bundle.events[spec.id];
-              if (!state) continue;
-              state.fields.image = chosen.dataset.image || "";
-              const input = document.getElementById(`f-${spec.id}-image`);
-              if (input) input.value = state.fields.image;
-            }
-            renderContext();
-            renderPreviewSoon();
-          });
+          const res = await fetch(refresh ? "/api/feed?refresh=1" : "/api/feed");
+          if (!res.ok) return null;
+          return await res.json();
         } catch {
-          /* the feed is a convenience */
+          return null;
         }
+      }
+
+      async function loadFeed(opts = {}) {
+        const retryRow = document.getElementById("feed-retry-row");
+        if (retryRow) retryRow.hidden = true;
+        feedStatus = "reading your feed…";
+        paintFeedHint();
+
+        const feed = await feedFromServer(Boolean(opts.refresh));
+        // Said out loud, with a way to ask again. A feed that failed once used to leave an empty
+        // form with no explanation and no button, for ten minutes or until a restart.
+        if (!feed) {
+          feedStatus = "— no feed";
+          paintFeedHint();
+          if (retryRow) retryRow.hidden = false;
+          return;
+        }
+
+        const picker = document.getElementById("episode-picker");
+        // Replacing the list rather than appending to it: this runs again after a feed is
+        // added, and a picker that lists every episode twice is worse than an empty one.
+        for (const old of picker.querySelectorAll("option[data-episode]")) old.remove();
+        picker.value = "";
+        feedStatus = feed.title
+          ? `— from “${feed.title}” (${feed.episodes.length} episodes)`
+          : "— from your RSS feed";
+        paintFeedHint();
+        // Rebuilt with the picker, so the preview can never name an episode this feed has
+        // stopped listing.
+        feedNames = new Map();
+        if (feed.podcastGuid && feed.title) feedNames.set(feed.podcastGuid, feed.title);
+        for (const ep of feed.episodes) {
+          const option = el("option", { value: ep.guid }, `${ep.title}${ep.published ? " · " + new Date(ep.published).toLocaleDateString() : ""}`);
+          option.dataset.audio = ep.audioUrl;
+          // The episode's own page. Nothing draws it but a link preview, and only when the note
+          // carries it — see the "put the episode link in the note" switch.
+          option.dataset.link = ep.link || "";
+          // The artwork, for the same reason inverted: a picture is what a client draws when it
+          // will not preview the page at all.
+          option.dataset.image = ep.image || "";
+          option.dataset.episode = "1";
+          picker.appendChild(option);
+          if (ep.guid && ep.title) feedNames.set(ep.guid, ep.title);
+        }
+        // The names arrive after the preview on a fresh load. Re-rendering the payload we already
+        // have puts them in without asking the server the same question twice.
+        if (lastPreview) renderPreviewPayload(lastPreview);
+        if (lane.context.some((f) => f.key === "podcastGuid") && feed.podcastGuid && !bundle.context.podcastGuid) {
+          bundle.context.podcastGuid = feed.podcastGuid;
+          renderContext();
+        }
+        picker.addEventListener("change", () => {
+          const chosen = picker.selectedOptions[0];
+          // Back to "choose": the pick's leftovers are the one mistake this form cannot see for
+          // you, so they go rather than sitting there looking like this episode's.
+          if (!chosen || !chosen.value) {
+            clearEpisodeDetails();
+            return;
+          }
+          bundle.context.itemGuid = chosen.value;
+          bundle.context.audioUrl = chosen.dataset.audio || "";
+          bundle.context.episodeLink = chosen.dataset.link || "";
+          if (feed.podcastGuid) bundle.context.podcastGuid = feed.podcastGuid;
+          // The picture belongs to the episode, so picking one brings it along — into the field,
+          // not behind a switch: it is editable and clearable, and the preview below the card
+          // shows exactly what a reader gets either way. Written into whichever events declare an
+          // `image` field, so a second lane that gains one does not need code here.
+          for (const spec of lane.events) {
+            if (!spec.fields.some((f) => f.key === "image")) continue;
+            const state = bundle.events[spec.id];
+            if (!state) continue;
+            state.fields.image = chosen.dataset.image || "";
+            picturesFromPick.set(spec.id, state.fields.image);
+            const input = document.getElementById(`f-${spec.id}-image`);
+            if (input) input.value = state.fields.image;
+          }
+          renderContext();
+          renderPreviewSoon();
+        });
+      }
+
+      /**
+       * The episode ids cleared, so a note cannot be published against the episode that was just
+       * un-chosen. The picture goes only when it is still the one the pick put there: a URL typed by
+       * hand belongs to the person, not to the dropdown.
+       */
+      function clearEpisodeDetails() {
+        bundle.context.itemGuid = "";
+        bundle.context.audioUrl = "";
+        bundle.context.episodeLink = "";
+        for (const spec of lane.events) {
+          const state = bundle.events[spec.id];
+          if (!state) continue;
+          const fromPick = picturesFromPick.get(spec.id);
+          if (fromPick === undefined) continue;
+          if ((state.fields.image ?? "") === fromPick) {
+            state.fields.image = "";
+            const input = document.getElementById(`f-${spec.id}-image`);
+            if (input) input.value = "";
+          }
+          picturesFromPick.delete(spec.id);
+        }
+        renderContext();
+        renderPreviewSoon();
       }
 
       function valuesToBundle() {
@@ -1099,6 +1181,11 @@
           renderActions();
         } catch {
           /* the form still saves without a chooser */
+        } finally {
+          // Whatever happened, the line beside the picker stops claiming the signer is still
+          // being checked — a status that never clears is worse than none.
+          signerPending = false;
+          paintFeedHint();
         }
       }
 
@@ -1403,11 +1490,17 @@
           statusEl.hidden = true;
           await loadLane(picker.value);
         });
+        // The feed and the signer are two independent network waits, and doing them one after the
+        // other is what made the page fill in stages: ids and episode list, a pause, then the
+        // account. Run together, the wait is the longer of the two rather than the sum, and the
+        // line beside the picker says both are still out. `signerPending` is cleared in
+        // loadIdentities, which repaints that line.
+        const signer = loadIdentities();
         await loadLane(picker.value);
-
-        await loadIdentities();
+        await signer;
 
         renderActions();
+        document.getElementById("feed-retry")?.addEventListener("click", () => loadFeed({ refresh: true }));
         document.getElementById("pair-btn").addEventListener("click", startPairing);
 
         document.getElementById("identity-remove").addEventListener("click", async () => {
