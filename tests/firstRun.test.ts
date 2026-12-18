@@ -306,11 +306,29 @@ describe("the first-run panel", () => {
 
   test("the post-pairing line names the key and points at the bar at the top", async () => {
     const html = await (await fetch(`${base}/`)).text();
-    expect(html).toContain("Paired as “");
+    expect(html).toContain("Paired “");
     expect(html).toContain("The switch is in the bar at the top.");
     // The name comes from the list that was just refreshed, not from the pairing state.
     expect(html).toContain("identities.find((i) => i.npub === state.npub)");
     expect(html).not.toContain("the identity switch is below");
+    // Past tense about an event: it says what was paired, not what is selected now.
+    expect(html).not.toContain("Paired as “");
+  });
+
+  // A confirmation outliving the moment it describes reads as a claim about the selection. The
+  // switch is the one signal that the person has moved on.
+  test("the confirmation goes when another key is selected", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toContain("function clearStatus()");
+    expect(html).toMatch(/selectedIdentity = identity;[\s\S]{0,400}?clearStatus\(\);/);
+  });
+
+  // The setup panel used to name the first key forever, which on a two-key install is a claim the
+  // bar contradicts the moment anything else is selected.
+  test("the setup panel names a single key, and says the bar picks when there are two", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toContain("Two signing keys are paired — the switch in the bar picks which one publishes.");
+    expect(html).toMatch(/identities\.length > 1/);
   });
 
   test("says nothing about a first key being signed up twice, because the fork does not scan twice", async () => {

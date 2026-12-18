@@ -559,6 +559,9 @@
           button.addEventListener("click", () => {
             selectedIdentity = identity;
             relaysShown = identity.relays || [];
+            // The confirmation belongs to the pairing that just happened, not to what is selected
+            // now. Picking a different key is the moment it stops being true.
+            clearStatus();
             renderIdentities();
             renderActions();
           });
@@ -589,6 +592,17 @@
           : null;
         hint.hidden = owed === null;
         hint.textContent = owed === null ? "" : `${owed === "show" ? "Show" : "Host"} key: not paired yet — pair it whenever you're ready.`;
+      }
+
+      /**
+       * A status line is about something that just happened. Once the person has moved on — a
+       * different key selected, a rename, a removal — it describes a moment that is over, and
+       * leaving it up reads as a claim about what is selected now.
+       */
+      function clearStatus() {
+        statusEl.hidden = true;
+        statusEl.innerHTML = "";
+        statusEl.classList.remove("ok", "fail");
       }
 
       /**
@@ -1368,18 +1382,20 @@
           // on — reads as a step still to take.
           document.getElementById("pair-panel").hidden = true;
 
-          // The name this whole change exists to pull in, from the list that was just refreshed.
-          // It used to print a truncated key alone and point at a switch that is above, not below.
+          // The name this change exists to pull in, from the list that was just refreshed. A
+          // confirmation, past tense, about the pairing that has just finished — not a readout of
+          // what is selected, which is the bar's job and changes under this line.
           const named = identities.find((i) => i.npub === state.npub);
           const who = named?.label || named?.name || "My account";
           const key = `<code>${shortNpub(state.npub ?? "your account")}</code>`;
+          const paired = `Paired “${who}” (${key}).`;
           // The same write may have moved the key that was already here — off `both`, or off
           // unmarked now that its other half is known. Not a detail to change quietly.
           const moved = state.assigned?.reRoled;
           showStatus(
             moved
-              ? `Paired as “${who}” — ${key}. The key you already had is now the ${moved} key, and this one is the ${state.assigned?.role ?? "other"} key. The switch is in the bar at the top.`
-              : `Paired as “${who}” — ${key}. The switch is in the bar at the top.`,
+              ? `${paired} The key you already had is now the ${moved} key, and this one is the ${state.assigned?.role ?? "other"} key. The switch is in the bar at the top.`
+              : `${paired} The switch is in the bar at the top.`,
             true,
           );
         } else if (state.status === "failed") {
@@ -1437,9 +1453,13 @@
 
         // Both branches, always. Writing only the "has identity" case left the panel saying
         // "Publishing as X" after a logout, with no way back to pairing until a restart.
-        identityResult.textContent = setup.hasIdentity
-          ? `Publishing as “${setup.identities[0].label || setup.identities[0].name}” — signing key ${shortNpub(setup.identities[0].npub)}`
-          : "Then pair a signer.";
+        identityResult.textContent = !setup.hasIdentity
+          ? "Then pair a signer."
+          : setup.identities.length > 1
+            // Naming the first of two would read as the one that publishes, and stay that way
+            // while the bar says otherwise.
+            ? "Two signing keys are paired — the switch in the bar picks which one publishes."
+            : `Publishing as “${setup.identities[0].label || setup.identities[0].name}” — signing key ${shortNpub(setup.identities[0].npub)}`;
         document.getElementById("setup-pair-row").hidden = Boolean(setup.hasIdentity);
         // The role question is a first-run question. An install that already has a key answers it
         // in the bar, where the next pairing happens; asking again here would be a fork with
