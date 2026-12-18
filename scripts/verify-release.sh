@@ -46,10 +46,15 @@ set -u
 
 SELF=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 # A shell handed a native path echoes one back: `bun run dist` on Windows reaches this file as
-# C:\...\scripts, so SELF came out with backslashes. The shell's own -f test accepts that path and awk
-# cannot open it, so the allowlist and the terms file both read as empty, and the sweep failed every
-# address it found on an archive pair that was sound. Same family as the `sha256sum` path escaping
-# fixed in 1.0.5. Normalised once here, rather than trusted at each use.
+# C:\...\scripts, so SELF came out with backslashes. The shell's own -f test accepts that path, and awk
+# opens a native path fine as a file argument — it was the transport that broke it. Those two paths
+# reached awk through `-v`, and awk runs a `-v` value through escape processing: C:\Users\... arrives
+# as C:Users..., so `getline < allowf` opens something that is not there, returns nothing, and reports
+# no error. Both files read as empty and the sweep failed every address it found on a pair of sound
+# archives. Same family as the `sha256sum` path escaping fixed in 1.0.5. SELF is normalised once here
+# so everything downstream sees a POSIX path; the paths that reach awk go through the environment
+# instead (see the sweep), because normalising SELF cannot reach a `--terms` or `--allow-emails` that
+# a caller typed as a native path — which is what a Windows reader of the usage line would type.
 case "$SELF" in
   *\\*) SELF=$(printf '%s' "$SELF" | sed 's|[\\]|/|g') ;;
 esac
@@ -154,7 +159,12 @@ emit_allowlist() {
     echo "# not a surprise. Generated once by --emit-allowlist, then trimmed by hand."
     grep -a -o -Z -i -r -E -e "$EMAIL_RE" "$tree" 2>/dev/null \
       | tr '\0' '\t' \
-      | awk -F'\t' -v prefix="$tree/" '{ f = $1; sub("^" prefix, "", f); if (f ~ /^vendor\/amy\//) next; print tolower($2) }' \
+      | TREE="$tree/" awk -F'\t' '{
+          f = $1; p = ENVIRON["TREE"]
+          if (index(f, p) == 1) f = substr(f, length(p) + 1)
+          if (f ~ /^vendor\/amy\//) next
+          print tolower($2)
+        }' \
       | sort -u
   } > "$out"
   echo "wrote $(grep -c -v '^#' "$out") address(es) to $out"
@@ -425,9 +435,12 @@ verify() {
   [ -n "$terms" ] && pattern="$pattern|$terms"
   grep -a -o -Z -i -r -E -e "$pattern" "$tree" 2>/dev/null | tr '\0' '\t' > "$raw" || true
 
-  allowf=$ALLOW
-  awk -F'\t' \
-      -v allowf="$allowf" -v termsf="$TERMS" -v prefix="$tree/" -v have_terms="$([ -n "$terms" ] && echo 1 || echo 0)" '
+  # Every path below reaches awk through the environment, never through -v: awk escape-processes a -v
+  # value, so a native path loses its backslashes on the way in and the file reads as empty with no
+  # error to show for it. ENVIRON holds the string exactly as given. The tree prefix is stripped with
+  # index() rather than sub(), for the same reason — a native path is also a mangled regex.
+  ALLOWF="$ALLOW" TERMSF="$TERMS" TREE="$tree/" awk -F'\t' \
+      -v have_terms="$([ -n "$terms" ] && echo 1 || echo 0)" '
     function cls(m,   k) {
       k = tolower(m)
       if (have_terms && (k in term)) return "term"
@@ -440,6 +453,12 @@ verify() {
     }
     BEGIN {
       failures = 0
+      termsf = ENVIRON["TERMSF"]
+      allowf = ENVIRON["ALLOWF"]
+      p = ENVIRON["TREE"]
+      # A list that loads nothing is a sweep that did not run. An empty allowlist fails every address it
+      # finds, but an archive carrying none went green with the sweep switched off; so both counts are
+      # checked here rather than assumed, and the allowlist size is printed so a green run shows it.
       if (have_terms) {
         while ((getline line < termsf) > 0) {
           sub(/\r$/, "", line)
@@ -448,6 +467,7 @@ verify() {
           term[tolower(line)] = ++nterms
         }
         close(termsf)
+        if (nterms == 0) printf "FAIL|sweep: no terms loaded from %s — the literal-term sweep did not run\n", termsf
       }
       if (allowf != "") {
         while ((getline line < allowf) > 0) {
@@ -455,13 +475,16 @@ verify() {
           gsub(/^[ \t]+|[ \t]+$/, "", line)
           if (line == "" || line ~ /^#/) continue
           allowed[tolower(line)] = 1
+          nallowed++
         }
         close(allowf)
+        if (nallowed == 0) printf "FAIL|sweep: allowlist at %s loaded 0 addresses — nothing could have been allowed\n", allowf
+        else printf "size|sweep: %d allowlisted address(es) to check against\n", nallowed
       }
     }
     {
       file = $1; m = $2
-      sub("^" prefix, "", file)
+      if (index(file, p) == 1) file = substr(file, length(p) + 1)
       c = cls(m)
       if (file ~ /^vendor\/amy\//) { jar[c]++; next }
       if (c == "email" && (tolower(m) in allowed)) { chosen[c]++; next }
@@ -500,7 +523,7 @@ verify() {
       pass "content sweep: no identity shape (no terms file, so no literal term was checked)"
     fi
   fi
-  sed -n 's/^FAIL|/  FAIL    /p; s/^info|/  info    /p' "$TMPROOT/sweep.txt"
+  sed -n 's/^FAIL|/  FAIL    /p; s/^info|/  info    /p; s/^size|/  info    /p' "$TMPROOT/sweep.txt"
   grep -q '^info|' "$TMPROOT/sweep.txt" && note "nothing matched is printed above — file names only"
 
   # ---- 6. does it actually run ------------------------------------------------------------------
