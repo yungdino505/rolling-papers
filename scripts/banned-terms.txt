@@ -1,0 +1,13 @@
+# Words that must never reach this repo.
+#
+# The list itself is not tracked. A 16-hex prefix of sha256(word.toLowerCase()) is enough to check
+# a word without printing it, but a published list of prefixes of guessable words is a
+# confirmation oracle: anyone can hash a guess offline and confirm it. So the hashes live in
+# scripts/release-terms.local.txt, which is gitignored, and both checks read it when it is there:
+#
+#   tests/privacy.test.ts     every tracked file, failing with the file and line, never the word
+#   scripts/verify-release.sh the shipped archive, plus a literal sweep when a terms file is given
+#
+# A fresh clone therefore has no list and checks nothing: seed it before you publish.
+#
+# Add a line:  printf 'word' | sha256sum | cut -c1-16   >> scripts/release-terms.local.txt

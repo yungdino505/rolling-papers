@@ -1,0 +1,293 @@
+/* Themes are tokens, not forks: same markup, six skins. Pick one with ?theme=<name>, and the
+   page sets data-theme. When one is chosen, its block becomes the default in :root. */
+
+/* One bundled face, for display only: IM Fell English (SIL Open Font License 1.1, Igino Marini),
+   a 1670s revival whose edges are uneven on purpose. A system sans is what every generated app
+   wears; this is what a printed packet wears. Body text stays on system serifs — no download,
+   and Georgia or Iowan is a better reading face than any of the free display revivals. */
+@font-face {
+  font-family: "IM Fell English";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/im-fell-english.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IM Fell English";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/im-fell-english-italic.woff2") format("woff2");
+}
+:root {
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --ink: #1a1a1a;
+  --muted: #6b6b6b;
+  --rule: #dcdcdc;
+  --accent: #b3261e;
+  --danger: #a4262c;
+  --field-bg: #ffffff;
+  --field-border: #c9c9c9;
+  --radius: 4px;
+  --font-body: system-ui, -apple-system, Segoe UI, sans-serif;
+  --font-display: var(--font-body);
+  --font-label: var(--font-body);
+  --label-transform: none;
+  --label-spacing: 0;
+  --btn-bg: #1a1a1a;
+  --btn-ink: #ffffff;
+  --shadow: none;
+}
+
+/* 1. Press Room — warm paper, editorial serif, hairline rules. */
+[data-theme="press"] {
+  --bg: #f6f1e7;
+  --panel: #fbf7ef;
+  --ink: #221d16;
+  --muted: #6d6355;
+  --rule: #d9cfbe;
+  --accent: #8c2f0d;
+  --danger: #a3201c;
+  --field-bg: #fffdf8;
+  --field-border: #cfc3ae;
+  --radius: 0px;
+  --font-body: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-display: Georgia, serif;
+  --font-label: "Iowan Old Style", Georgia, serif;
+  --btn-bg: #8c2f0d;
+  --btn-ink: #fbf7ef;
+}
+
+/* 2. Studio — dark, warm accent, mono labels. */
+[data-theme="studio"] {
+  --bg: #0e0f11;
+  --panel: #16181c;
+  --ink: #e8e6e1;
+  --muted: #8d8b86;
+  --rule: #2a2d33;
+  --accent: #e8b04b;
+  --danger: #e2604a;
+  --field-bg: #121418;
+  --field-border: #31353c;
+  --radius: 6px;
+  --font-label: ui-monospace, "SF Mono", Consolas, monospace;
+  --label-transform: uppercase;
+  --label-spacing: 0.08em;
+  --btn-bg: #e8b04b;
+  --btn-ink: #14161a;
+}
+
+/* 3. Tape Deck — 70s cream and rust, chunky. */
+[data-theme="tape"] {
+  --bg: #f4e7c5;
+  --panel: #f9f0d8;
+  --ink: #2f2415;
+  --muted: #7a6544;
+  --rule: #d9c293;
+  --accent: #b5502a;
+  --danger: #9d1f14;
+  --field-bg: #fdf6e3;
+  --field-border: #cbb185;
+  --radius: 10px;
+  --font-body: "Trebuchet MS", Verdana, sans-serif;
+  --font-display: "Trebuchet MS", Verdana, sans-serif;
+  --btn-bg: #b5502a;
+  --btn-ink: #fdf6e3;
+  --shadow: 3px 3px 0 #2f2415;
+}
+
+/* 4. Liner Notes — Swiss, tight, black rules, uppercase labels. */
+[data-theme="liner"] {
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --ink: #000000;
+  --muted: #666666;
+  --rule: #000000;
+  --accent: #000000;
+  --danger: #a4262c;
+  --field-bg: #ffffff;
+  --field-border: #000000;
+  --radius: 0px;
+  --font-body: "Helvetica Neue", Arial, sans-serif;
+  --font-label: "Helvetica Neue", Arial, sans-serif;
+  --label-transform: uppercase;
+  --label-spacing: 0.12em;
+  --btn-bg: #000000;
+  --btn-ink: #ffffff;
+}
+
+/* 5. Cutting Room — deep blue-grey, rounded, soft. */
+[data-theme="cutting"] {
+  --bg: #131a22;
+  --panel: #1a232e;
+  --ink: #e6edf3;
+  --muted: #8fa3b5;
+  --rule: #2b3746;
+  --accent: #4fb3d9;
+  --danger: #ff7a6b;
+  --field-bg: #16202a;
+  --field-border: #33445a;
+  --radius: 12px;
+  --font-label: ui-monospace, "SF Mono", Consolas, monospace;
+  --label-transform: uppercase;
+  --label-spacing: 0.06em;
+  --btn-bg: #4fb3d9;
+  --btn-ink: #0d1218;
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* 6. Broadside — newspaper, heavy display, red accent. */
+[data-theme="broadside"] {
+  --bg: #fbfaf7;
+  --panel: #ffffff;
+  --ink: #101010;
+  --muted: #5a5a5a;
+  --rule: #101010;
+  --accent: #c1121f;
+  --danger: #c1121f;
+  --field-bg: #ffffff;
+  --field-border: #101010;
+  --radius: 0px;
+  --font-body: "Georgia", serif;
+  --font-display: Impact, "Haettenschweiler", "Arial Narrow Bold", sans-serif;
+  --font-label: "Arial Narrow", Arial, sans-serif;
+  --label-transform: uppercase;
+  --label-spacing: 0.1em;
+  --btn-bg: #c1121f;
+  --btn-ink: #ffffff;
+}
+
+/* 7. Press Room, green — the editorial skin with the brand in bottle green.
+   Danger stays red: an error must never be coloured like an action button. */
+[data-theme="press-green"] {
+  --bg: #f6f1e7;
+  --panel: #fbf7ef;
+  --ink: #1c241d;
+  --muted: #5f6a5e;
+  --rule: #d3d8c9;
+  --accent: #1f4d3a;
+  --danger: #a3201c;
+  --field-bg: #fffdf8;
+  --field-border: #c6cdb9;
+  --radius: 0px;
+  --font-body: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-display: Georgia, serif;
+  --font-label: "Iowan Old Style", Georgia, serif;
+  --btn-bg: #1f4d3a;
+  --btn-ink: #f7f3e8;
+}
+
+/* 8. Reaper — sampled from REAPER's own Default_7.0 theme
+   (%APPDATA%\REAPER\ColorThemes\Default_7.0.ReaperThemeZip → .ReaperTheme):
+   col_main_bg2 #333333, col_arrangebg #454545, col_main_text2 #8c8c8c,
+   col_main_editbk #dee0e0 (REAPER's text fields really are light on dark).
+   The one liberty: the accent is REAPER's transport green, since the app needs a
+   single "go" colour and the native selection blue reads as a link here. */
+[data-theme="reaper"] {
+  --bg: #333333;
+  --panel: #3c3c3c;
+  --ink: #d2d2d2;
+  --muted: #8c8c8c;
+  --rule: #232323;
+  --accent: #6cb15c;
+  --danger: #c0504d;
+  --field-bg: #dee0e0;
+  --field-border: #1f1f1f;
+  --radius: 2px;
+  --font-body: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-display: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-label: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --btn-bg: #4a4a4a;
+  --btn-ink: #e6e6e6;
+  --shadow: inset 0 1px 0 #5a5a5a;
+}
+/* REAPER edits text on light fields, so inputs need their own ink. */
+[data-theme="reaper"] input,
+[data-theme="reaper"] textarea,
+[data-theme="reaper"] select { color: #1e2222; border-radius: 2px; }
+[data-theme="reaper"] aside { border: 1px solid #1f1f1f; }
+[data-theme="reaper"] button { border-color: #5a5a5a; }
+
+/* 9. Reaper, green-tinted — the same structure as `reaper`, with the neutrals pulled toward
+   green so the dark instrument feel carries the brand. Subtle: the greys are barely green. */
+[data-theme="reaper-green"] {
+  --bg: #2f3a34;
+  --panel: #37443d;
+  --ink: #dae3dc;
+  --muted: #93a49a;
+  --rule: #222b26;
+  --accent: #74b866;
+  --danger: #c96a5f;
+  --field-bg: #e2e8e0;
+  --field-border: #1e2620;
+  --radius: 2px;
+  --font-body: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-display: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-label: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --btn-bg: #46554c;
+  --btn-ink: #e8efe9;
+  --shadow: inset 0 1px 0 #5c6d61;
+}
+
+/* 10. Reaper, pine — deeper, more obviously green. Same layout, more nerve. */
+[data-theme="reaper-pine"] {
+  --bg: #22302a;
+  --panel: #2a3a33;
+  --ink: #d3e3d8;
+  --muted: #8aa495;
+  --rule: #17211c;
+  --accent: #7fc46e;
+  --danger: #d47166;
+  --field-bg: #dbe6dd;
+  --field-border: #131b17;
+  --radius: 2px;
+  --font-body: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-display: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --font-label: "Segoe UI", Tahoma, Verdana, sans-serif;
+  --btn-bg: #35503f;
+  --btn-ink: #e6f0e9;
+  --shadow: inset 0 1px 0 #4a6b55;
+}
+
+/* REAPER edits on light fields, so both green variants need their own input ink. */
+[data-theme="reaper-green"] input,
+[data-theme="reaper-green"] textarea,
+[data-theme="reaper-green"] select,
+[data-theme="reaper-pine"] input,
+[data-theme="reaper-pine"] textarea,
+[data-theme="reaper-pine"] select { color: #1b241e; border-radius: 2px; }
+[data-theme="reaper-green"] aside,
+[data-theme="reaper-pine"] aside { border: 1px solid var(--rule); }
+
+/* 11. Reaper mixed — the chosen one (2026-12-07).
+   Large areas take reaper-green (#2f3a34); the action button and the preview panel take
+   reaper-pine (#35503f / #2a3a33), so the parts you touch read darker than the ground they
+   sit on. Fields stay light, as REAPER's do. */
+[data-theme="reaper-mix"] {
+  --bg: #2f3a34;
+  --panel: #2a3a33;
+  --ink: #dae3dc;
+  --muted: #93a49a;
+  --rule: #1c2a22;
+  --accent: #7fc46e;
+  --danger: #d47166;
+  --field-bg: #e2e8e0;
+  --field-border: #131b17;
+  --radius: 2px;
+  /* Type changed 2026-12-13: the REAPER skin's Segoe UI was doing this app no favours — it is the
+     face of every generated form on Windows. Display is the bundled 1670s revival; body is a
+     system old-style serif, which every Windows and Mac box already has. */
+  --font-body: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-display: "IM Fell English", Georgia, serif;
+  --font-label: Georgia, "Iowan Old Style", serif;
+  --label-transform: uppercase;
+  --label-spacing: 0.1em;
+  --btn-bg: #35503f;
+  --btn-ink: #e6f0e9;
+  --shadow: inset 0 1px 0 #4a6b55;
+}
+[data-theme="reaper-mix"] input,
+[data-theme="reaper-mix"] textarea,
+[data-theme="reaper-mix"] select { color: #1b241e; border-radius: 2px; }
+[data-theme="reaper-mix"] aside { border: 1px solid #1c2a22; }

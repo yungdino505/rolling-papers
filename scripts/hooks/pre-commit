@@ -1,0 +1,28 @@
+#!/bin/sh
+# Refuse a commit that would put a blocked word into a tracked file.
+#
+# This repo is public and history is permanent, so the copy in a file is the leak. The
+# check is tests/privacy.test.ts: it hashes every word in every tracked file against
+# scripts/banned-terms.txt and fails with the file and line, never with the word.
+#
+# Skills, hooks and habits do not survive a busy session; a refusal does. Bypass it with
+# `git commit --no-verify` only when you are certain, and never on a public branch.
+#
+# Installed by `bun install` (the "prepare" script sets core.hooksPath). A plain `git clone`
+# does not carry hooks, which is why that line exists.
+
+if ! command -v bun >/dev/null 2>&1; then
+  echo "pre-commit: bun is not on PATH — the blocked-word check did not run." >&2
+  exit 0
+fi
+
+if ! bun test tests/privacy.test.ts >/tmp/pre-commit-privacy.log 2>&1; then
+  echo "" >&2
+  echo "pre-commit: refused. A tracked file carries a blocked word." >&2
+  echo "" >&2
+  grep -oE '"[^"]+:[0-9]+"' /tmp/pre-commit-privacy.log | tr -d '"' | sort -u >&2
+  echo "" >&2
+  echo "The line above is file:line. Fix the copy, do not add the word here." >&2
+  exit 1
+fi
+exit 0

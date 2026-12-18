@@ -1,0 +1,11 @@
+node_modules/
+vendor/
+out/
+*.db
+*.db-wal
+*.db-shm
+.bun/
+.cache/
+# The literal terms verify-release.sh greps for. Kept out of the repo on purpose: a plaintext
+# blocklist of the names being avoided is itself the leak.
+scripts/release-terms.local.txt

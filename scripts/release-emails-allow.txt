@@ -1,0 +1,31 @@
+# Addresses permitted to ship inside a published archive.
+#
+# verify-release.sh reads this file by default. An address anywhere outside vendor/amy/ that is not
+# listed here fails the sweep — so a new address in a release is a review, not a surprise. That is
+# the whole reason this file is in the repo: a deliberate choice written down, not remembered.
+#
+# Emit a fresh list, then trim it:
+#   sh scripts/verify-release.sh --emit-allowlist /tmp/addresses.txt out/dist/*.tar.gz
+# Keep a line only if you can say why it belongs in a shipped binary.
+#
+# Generated 2026-12-16 from the published v1.0.0 pair at 1584195. The set is identical on both
+# platforms, because both binaries embed the same runtime.
+#
+# Strings inside the compiled runtime, not contacts: certificate-authority and OpenSSL material that
+# Bun's compiled binary carries. Nothing to act on, nothing a reader would write to.
+accv@accv.es
+appro@openssl.org
+info@e-szigno.hu
+info@izenpe.com
+
+# The one that is a choice: the README's maintainer line, which is a NIP-05 identifier and a
+# lightning address rather than a mailbox, credited for this artifact on 2026-12-16.
+# One occurrence, in README.md. Not inside either binary: both carry no README text at all — checked
+# at 0 hits for the address, for `Maintained by` and for `README-FIRST`. Changing the line changes the
+# archive and its digest, so it ships with a build, but the build is not recompiled for it.
+#
+# A near-miss worth writing down, because a substring grep will suggest the opposite: `grep -i logues`
+# on either binary returns hits from JavaScriptCore's `prologues`/`epilogues` string table. Those can
+# never be classified as an address here — the pattern needs `local@domain` — but they did once get
+# reported as "the maintainer line is compiled into the executable", which was wrong.
+logues@hotwax.club

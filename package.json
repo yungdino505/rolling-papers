@@ -1,0 +1,23 @@
+{
+  "name": "rolling-papers",
+  "version": "1.0.4",
+  "private": true,
+  "author": "Rolling Papers",
+  "license": "MIT",
+  "type": "module",
+  "description": "Publish podcast episodes, articles and merch listings to Nostr from one local app.",
+  "scripts": {
+    "test": "bun test",
+    "sign-fixture": "bun run scripts/sign-fixture.ts",
+    "sign-draft": "bun run scripts/sign-draft.ts",
+    "publish-test": "bun run scripts/publish-test.ts",
+    "dev": "bun run src/server.ts",
+    "start": "bun run src/server.ts",
+    "feed": "bun run scripts/feed.ts",
+    "dist": "sh scripts/dist.sh",
+    "prepare": "git config core.hooksPath scripts/hooks || true"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
+}

@@ -1,0 +1,235 @@
+# Rolling Papers
+
+Publish your own podcast episodes, articles and shop items to Nostr — from one small local
+app, with a signer that holds the key instead of this program.
+
+It is an **outbox**, not a feed client. Drafts live in one SQLite file; signed events are build
+artifacts; publishing is a decision you make, not something the app does at you.
+
+```
+browser (plain HTML, no build step)
+  → Bun server on 127.0.0.1:8787      drafts, SQLite, lane validation, relay lookup
+    → amy (the Amethyst CLI)          signs and publishes
+  → stored: bundle, per-event result, per-relay OK/rejection
+```
+
+## What it does
+
+- **Episode bundles** — a long-form article (NIP-23, kind 30023) and a note (kind 1), each with
+  its own text, both carrying NIP-73 `i` tags so a client can file them under your podcast and
+  episode. Either can be left out; the note can link the article.
+- **A note that still makes sense off the podcast** — podcast clients match the `i` tags and file
+  the note under the episode; most other clients read nothing but the text. So the note also puts
+  the episode's own page in its body by default, which is what a timeline client turns into a
+  preview card, and the `i` tag carries NIP-73's optional link hint. Both are one switch —
+  "put the episode link in the note" — because the link is text and everyone sees it, including the
+  people reading the comments under the episode. Turn it off for a note meant as a reply: the ids
+  still travel, so it still lands in the episode's comments.
+- **A picture, for the client that previews nothing** — a note takes an image URL (any host, no
+  upload), and picking an episode fills in its artwork from the feed. It goes in the note's body, so
+  it draws even in a client that will not preview the page — the comments under an episode, for one.
+  Clear the field for a note meant as a reply.
+- **Shop items** — NIP-99 classified listings (kind 30402) with price, currency, images and
+  categories, plus an optional announcement note for an episode's comment thread.
+- **Per-relay truth** — a publish reports which relays accepted and which refused, by name and
+  reason, and stores it against the draft.
+- **Publishing is final** — what a relay accepts is public from the moment it takes it, and this
+  app cannot withdraw it. Nostr's delete request (NIP-09) is a request: a relay may honour it,
+  ignore it, or keep serving the event out of a cache, which is why there is no delete button here
+  and why nothing in this repository promises removal. It matters most for a note written as a
+  reply, because the thread it lands in is somebody else's.
+- **Relays from the identity** — targets are the publishing npub's own NIP-65 write relays, not a
+  list baked into the app.
+- **A signer, not a key** — pairing is a QR scan into any NIP-46 signer (Amber, Clave, nsec.app). Nothing signs unless you
+  approve it, and the key never touches this machine.
+
+## Requirements
+
+**An Intel Core CPU from 2013 or later (Haswell), or any AMD Ryzen.** One exception, and it catches
+people: **Pentium- and Celeron-branded Intel chips never have what amy needs, however recent they
+are.** The requirement is AVX2. amy's bundled secp256k1 is built for it, and on a chip without it
+that library traps with `SIGILL` in `secp256k1_selftest_sha256` before it signs anything.
+
+This is amy's requirement, not the app's. The app starts and drafts save on such a machine; what
+cannot happen is anything that signs, and pairing gets there first. If the app tells you the CPU
+cannot sign, it is not your signer and not your pairing.
+
+```sh
+grep -c avx2 /proc/cpuinfo        # Linux: 0 means this machine cannot sign
+(Get-CimInstance Win32_Processor).Name   # Windows: is it a Pentium, a Celeron, or a pre-2013 Core?
+```
+
+If the answer is bad: an older amy (`AMY_ROOT=<path to an amy checkout or unpacked release>`) *may*
+not need AVX2, but that is untested here, so treat it as something to try rather than a fix. The
+worked alternative is a machine that has it. The real fix is the in-process JS signer parked in
+`docs/DESIGN.md`, which needs no native code.
+
+## Install
+
+Grab an archive from the [latest release](../../releases/latest), and the `SHA256SUMS.txt` beside it.
+No Bun, no build step, no Java to find, nothing downloaded at runtime — amy travels inside it.
+
+```sh
+# Linux: keep the folder structure, the binary looks for vendor/amy beside itself
+sha256sum -c SHA256SUMS.txt --ignore-missing
+mkdir -p rolling-papers && tar xzf rolling-papers-1.0.4-linux-x64.tar.gz -C rolling-papers
+cd rolling-papers && ./rolling-papers
+```
+
+```powershell
+# Windows: unpack the .tar.gz anywhere, then run rolling-papers.exe
+New-Item -ItemType Directory -Force -Path rolling-papers | Out-Null
+tar -xf rolling-papers-1.0.4-windows-x64.tar.gz -C rolling-papers
+.\rolling-papers\rolling-papers.exe
+```
+
+`tar -C` needs the folder to exist, so the `mkdir` line is not decoration: without it the unpack
+fails with `rolling-papers: Cannot open: No such file or directory`.
+
+A downloader cannot check a compiled binary against the source they can read, so the pair is published
+with a checksum file: compare it before you run anything. It is the same number the build printed.
+
+It opens `http://127.0.0.1:8787` itself. Set `ROLLING_PAPERS_NO_BROWSER=1` to stop that, and
+`AMY_ROOT`, `ROLLING_PAPERS_DATA_DIR`, `ROLLING_PAPERS_DB`, `ROLLING_PAPERS_FEED_URL`,
+`ROLLING_PAPERS_RELAYS` to override amy's location, the data folder or database file, the feed, or
+the relay fallback.
+
+**If you already have amy**, the app prefers yours: `AMY_ROOT`, then the bundled copy, then whatever
+is on `PATH`. That order is about trust — a copy you installed is a copy you chose. The bundled one is
+unmodified from Vitor's official release and pinned by sha256 in `packaging/amy-pin.txt`; its MIT
+notice is in `vendor/amy/1.22.0/LICENSE`.
+
+## First run
+
+1. **Pair a signer** — click the button and scan the QR with your signer: Amber (Android, desktop),
+   Clave (iOS), nsec.app (web), or anything else speaking NIP-46. Tick "let your signer stop
+   asking" to pre-approve the event kinds; leave it unticked and it prompts per signature instead.
+2. **Pick an episode** — the podcast GUID, episode GUID and audio URL come from your RSS feed.
+   Nothing to copy by hand.
+3. **Write, preview, publish** — the preview says in plain English what each event would contain,
+   including "not attached to the show — this stands on its own" when it isn't.
+
+Drafts and publishes live in `~/.local/share/rolling-papers` (`%APPDATA%\rolling-papers` on
+Windows). There is no macOS archive; the code has a macOS data path for a from-source run, untested.
+
+## More than one key on one install
+
+This app keeps one show per install: the RSS feed, the drafts and the publish record belong to the
+app on this machine — `config.json` and one SQLite file — while a signer answers only "who signs".
+Two things follow from that.
+
+**Two keys for the same show is fine.** The feed and its episode list are shared, which is what you
+want; each publish is signed by whichever identity is selected at the time, and the Published table
+records which npub sent each row instead of implying it was the current one. A draft saved from now
+on remembers the identity it was written for, and opening it selects that identity again, so a draft
+written for one key is never one press away from publishing under another.
+
+**Two keys for two different shows wants a second data folder.** There is one feed per install, so a
+second account would see the first show's episodes and would stamp that show's GUID into what it
+publishes — the kind of thing you would not notice until a note was already out. A second copy with
+its own folder keeps the two apart, because two data folders are two configurations and two
+databases:
+
+```sh
+ROLLING_PAPERS_DATA_DIR=~/.local/share/rolling-papers-show2 ./rolling-papers
+```
+
+**A signer can leave without the app forgetting.** Logging out removes the signer and nothing else:
+the feed stays configured, drafts stay, and the record of what was published stays — deliberately,
+since the record of something already published should not vanish along with a key. Rows published
+before the app recorded which account sent them read "account not recorded". To empty the compose
+fields, remove the feed with "No podcast" in the setup panel. The relay list behaves the other way:
+it belongs to the npub (NIP-65), so switching identity switches the relays posts go to.
+
+## How it fits together
+
+| Seam | What it owns |
+|---|---|
+| `src/lane.ts` | lanes as data: fields, tag rules, conventions version |
+| `src/publish.ts` | validate → sign every included event → publish, per relay |
+| `src/amyRunner.ts` | the only place a process is spawned |
+| `src/relays.ts` | where an npub publishes (NIP-65), with a labelled fallback |
+| `src/verify.ts` | NIP-01 id + text check on everything before it is published |
+| `src/pairing.ts` | the `nostrconnect://` offer and its QR |
+| `src/db.ts`, `src/server.ts` | one SQLite file, one local HTTP server |
+
+A lane is an object literal in `src/lane.ts` plus one entry in `config.lanes`. Adding a third
+lane is data, not code.
+
+## Security model
+
+Three independent gates before anything is signed:
+
+1. **A session token** minted per process and embedded in the page — another web page can send a
+   request to `127.0.0.1` but cannot read the token.
+2. **Origin and Host checks** — a foreign `Origin` is refused, and `Host` must be loopback so DNS
+   rebinding cannot reach the server by name.
+3. **`{"confirm": true}`** on publish, plus a draft that passed validation.
+
+And behind all of that, the signer asks (or has been told not to). This program can *ask* for
+signatures; it never holds a key.
+
+## Why amy
+
+Protocol work — signing, event construction, relay auth, the parts that fail silently — belongs
+to a maintained implementation rather than to this app. `amy` is Amethyst's CLI, MIT, and speaks
+a documented JSON contract.
+
+If you install amy yourself, that's the copy used: `AMY_ROOT`, then `vendor/amy/<version>`, then
+`amy` on `PATH`. The page footer says which.
+
+## Development
+
+```sh
+bun install
+bun test         # 142 tests
+bun run dev      # http://127.0.0.1:8787
+bun run dist     # release archives for linux-x64 and windows-x64
+sh scripts/verify-release.sh out/dist/*.tar.gz   # everything a published archive must pass, in one pass
+scripts/restart  # after a change: kill the server on 8787 and start a fresh one
+```
+
+No native modules, no generated code, no build step for the app itself.
+
+**Before an archive goes out**, `scripts/verify-release.sh` reads it twice — once for the member
+headers, once to unpack — and checks the rest against that one tree: the digest in `SHA256SUMS.txt`,
+the gzip header, uid/gid `0/0` and a single mtime on every member, the executable bits, the version in
+`README-FIRST.txt`, that amy is bundled at the pinned version, and that nothing carries an identity
+shape — a home path, an npub, or an address that is not on the reviewed list in
+`scripts/release-emails-allow.txt`. `--run` unpacks it and starts it on the host platform, so the
+unpack instructions are proved rather than proofread. It prints counts and file names, never the
+strings it matched: a tool that echoes what it found puts the finding in a transcript, which is the
+thing being avoided. `sh scripts/verify-release.sh --help` for the rest.
+
+`--published yungdino505/rolling-papers:v1.0.4` adds the one outward check: it compares each
+archive with the digest GitHub serves for that tag, by name and digest, in one small API request.
+That is the difference between "this file is sound" and "this is the file on the release" — and
+the second is the one that was wrong once.
+
+**`bun run dist` carries no build time.** Member mtimes are pinned to the commit's own time and the
+members are sorted, so building the same commit twice on one machine gives identical archives: a
+rebuild is a real check of the tree. It is not a guarantee you can reproduce the bytes of a published
+archive elsewhere. The compiled binary came out differently in three different build directories, from
+identical sources — 110,307,504, 110,303,408 and 110,307,504 bytes — and the cause is not yet known.
+Reproducibility across machines is unsolved, so a published digest is a record of what was uploaded
+rather than a recipe you can follow to the byte.
+
+**Restarting after a change.** The page is inlined at server start, so an edit to
+`public/index.html` needs a new process before the window can show it — and reopening the window
+only refocuses the copy it already has. `scripts/restart.cmd` (or `powershell -File
+scripts/restart.ps1`) stops whatever holds the port, starts a fresh server and checks it answers;
+then press F5 in the app window.
+
+More: [`docs/DESIGN.md`](docs/DESIGN.md) for the decisions and their reasons,
+[`docs/BUILD_LOG.md`](docs/BUILD_LOG.md) for what was built in what order and which amy quirks
+were found the hard way.
+
+## Licence
+
+MIT — see [`LICENSE`](LICENSE) and [`THIRD-PARTY.md`](THIRD-PARTY.md). Fork it freely, and keep the
+copyright notice so your users can see where the original lives.
+
+Upstream: [this repository](../../).
+
+Maintained by Logues — `logues@hotwax.club`, which is a NIP-05 identifier and a lightning address
+rather than a mailbox. Bugs and requests go in [the issue queue](../../issues).

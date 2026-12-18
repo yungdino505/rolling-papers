@@ -1,0 +1,12 @@
+# amy — the Amethyst CLI, pinned.
+#
+# One line per platform:  platform  version  download-url  sha256
+#
+# The hashes are the ones GitHub publishes for those release assets, so a rebuild fetches exactly
+# the archive Vitor cut and refuses anything else. Bump the version and the three other fields
+# together, then run `sh scripts/fetch-amy.sh <platform>` and `sh scripts/dist.sh`.
+#
+# amy is MIT, © Vitor Pamplona. Its release archives ship no licence file, so `packaging/amy-LICENSE.txt`
+# is the upstream copy at the same tag and travels into every archive.
+linux  1.22.0  https://github.com/vitorpamplona/amethyst/releases/download/v1.22.0/amy-1.22.0-linux-x64.tar.gz     8cc7d93062aa528fc9fbf95b8e19b195dcb17e7308c712037fb77a98d6c5bd71
+win    1.22.0  https://github.com/vitorpamplona/amethyst/releases/download/v1.22.0/amy-1.22.0-windows-x64.zip      314259daa3d870762ed15cdbc41c40cca26b78af7d28c46e0964557b3eb3a0b5

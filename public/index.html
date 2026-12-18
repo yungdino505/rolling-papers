@@ -1,0 +1,1608 @@
+<!doctype html>
+<html lang="en" data-theme="reaper-mix">
+  <head>
+    <meta charset="utf-8" />
+    <title>Rolling Papers — compose</title>
+    <link rel="stylesheet" href="/theme.css" />
+    <style>
+      * { box-sizing: border-box; }
+      /* A rule like .identity-bar { display: flex } beats the hidden attribute; make it stick. */
+      [hidden] { display: none !important; }
+      body { background: var(--bg); color: var(--ink); font: 16px/1.55 var(--font-body); margin: 0;
+             position: relative; }
+      main { max-width: 52rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem;
+             position: relative; z-index: 0;
+             /* How far the plate hangs outside the column, the same on each side. Capped at the
+                margin that actually exists, less a rem for the scrollbar 100vw counts and the
+                layout does not — otherwise a window just wider than the column grows a sideways
+                scrollbar of its own making. */
+             --bleed: max(0rem, min(4.5rem, calc((100vw - 52rem) / 2 - 1rem))); }
+      h1 { font-family: var(--font-display); font-size: 1.6rem; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
+      h2 { font-family: var(--font-display); font-size: 1.05rem; margin: 2.75rem 0 0.5rem; }
+      .meta { color: var(--muted); font-size: 0.85rem; margin: 0 0 1.5rem; }
+      label { display: block; margin: 1.1rem 0 0.3rem; font-family: var(--font-label); font-size: 0.82rem;
+              font-weight: 600; text-transform: var(--label-transform); letter-spacing: var(--label-spacing); }
+      .hint { font-weight: 400; opacity: 0.7; text-transform: none; letter-spacing: 0; font-family: var(--font-body); }
+      input, textarea, select { width: 100%; padding: 0.6rem 0.7rem; font: inherit; color: var(--ink);
+              background: var(--field-bg); border: 1px solid var(--field-border); border-radius: var(--radius); }
+      textarea { min-height: 6.5rem; resize: vertical; }
+      input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .bad { border-color: var(--danger) !important; }
+      .error { color: var(--danger); font-size: 0.85rem; margin-top: 0.3rem; }
+      button { font: inherit; font-family: var(--font-label); padding: 0.65rem 1.1rem; cursor: pointer;
+              background: var(--btn-bg); color: var(--btn-ink); border: 1px solid var(--btn-bg);
+              border-radius: var(--radius); box-shadow: var(--shadow); }
+      button:disabled { opacity: 0.55; cursor: default; }
+      button.ghost { background: transparent; color: var(--ink); border-color: var(--rule); box-shadow: none; }
+      aside { margin-top: 1.25rem; padding: 1rem 1.1rem; background: var(--panel);
+              border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); }
+      aside.ok { border-left: 4px solid var(--accent); }
+      aside.fail { border-left: 4px solid var(--danger); }
+      aside ul { margin: 0.6rem 0; padding-left: 1.1rem; }
+      aside li { margin: 0.15rem 0; }
+      table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9rem; }
+      th { text-align: left; font-family: var(--font-label); font-size: 0.75rem; text-transform: uppercase;
+           letter-spacing: 0.08em; color: var(--muted); border-bottom: 1px solid var(--rule); padding: 0.5rem 0.4rem; }
+      td { padding: 0.55rem 0.4rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+      code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; }
+      pre { overflow-x: auto; }
+      details summary { cursor: pointer; }
+      .row-actions { text-align: right; }
+      .row-actions button { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
+
+      .lane-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: 0 0 0.75rem; }
+      .lane-select { width: auto; min-width: 14rem; }
+      .identity-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: 0 0 1.25rem;
+                      padding: 0.6rem 0.75rem; border: 1px solid var(--rule); border-left: 4px solid var(--accent);
+                      background: var(--panel); border-radius: var(--radius); }
+      .identity-label { font-family: var(--font-label); font-size: 0.72rem; text-transform: uppercase;
+                        letter-spacing: 0.1em; color: var(--muted); }
+      .identity-options { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; }
+      .identity-options button { border: 0; border-radius: 0; box-shadow: none; background: transparent;
+                                 color: var(--ink); padding: 0.35rem 0.8rem; font-size: 0.85rem; }
+      .identity-options button + button { border-left: 1px solid var(--rule); }
+      .identity-options button[aria-pressed="true"] { background: var(--btn-bg); color: var(--btn-ink); }
+
+      fieldset { border: 1px solid var(--rule); border-radius: var(--radius); padding: 0.9rem 1rem 1.1rem; margin: 1.25rem 0 0; }
+      legend { padding: 0 0.4rem; font-family: var(--font-label); font-size: 0.8rem; text-transform: uppercase;
+               letter-spacing: 0.1em; color: var(--muted); }
+      .event-card { border: 1px solid var(--rule); border-radius: var(--radius); padding: 0.9rem 1rem 1.1rem;
+                    margin: 1rem 0 0; background: var(--panel); }
+      .event-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+      .event-head input[type="checkbox"] { width: auto; margin: 0; }
+      .event-head .kind { font-family: var(--font-label); font-size: 0.72rem; color: var(--muted); letter-spacing: 0.08em; }
+      .event-desc { color: var(--muted); font-size: 0.85rem; margin: 0.25rem 0 0; }
+      .switches { display: flex; gap: 1.25rem; flex-wrap: wrap; margin-top: 0.7rem; }
+      .switch { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; margin: 0; font-weight: 400;
+                font-family: var(--font-body); text-transform: none; letter-spacing: 0; }
+      .switch input { width: auto; }
+      /* The "?" beside a switch that needs explaining. A native title is the tooltip: it works
+         with no script, and this app has no component library to borrow one from. */
+      .tip { display: inline-flex; align-items: center; justify-content: center; width: 1.05rem;
+             height: 1.05rem; border: 1px solid var(--rule); border-radius: 50%; font-size: 0.72rem;
+             line-height: 1; color: var(--muted); cursor: help; font-family: var(--font-label);
+             margin-left: 0.15rem; user-select: none; }
+      .tip:hover, .tip:focus { color: var(--ink); border-color: var(--ink); }
+      .preview { margin-top: 0.8rem; border-top: 1px dashed var(--rule); padding-top: 0.7rem; }
+      .preview h4 { margin: 0 0 0.35rem; font-family: var(--font-label); font-size: 0.75rem;
+                    text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); }
+      .preview ul { margin: 0; padding-left: 1.1rem; font-size: 0.9rem; }
+      .off { opacity: 0.5; }
+      .episode-row { display: grid; grid-template-columns: 2fr 1fr; gap: 0.75rem; }
+      .actions { display: flex; gap: 0.6rem; align-items: center; margin-top: 1.5rem; flex-wrap: wrap; }
+
+      /* The masthead: the Rolling Papers plate, keyed to the same gold foil as the smoke and the gun,
+         so one PNG serves all ten themes and the light ones darken it to bronze. */
+      .masthead { display: flex; align-items: stretch; gap: 0.9rem;
+                  margin: 0 0 1.75rem calc(var(--bleed) * -1); }
+      /* 9rem, not the 7.8rem the earlier plate took: ROLLING PAPERS is five characters longer, so
+         the same width left the arch reading as texture instead of words. 9rem restores the stroke
+         weight the old plate had and costs the masthead 17px of height. */
+      .masthead-mark { flex: none; width: 13rem; height: auto; display: block; }
+
+      /* A field gun in the top-right corner: the same weapon the line is quoting from. Gold, in
+         line, at the size of a printer's ornament — not a mascot. */
+      /* Its right edge lines up with the edge of the form, not the window, and it sits behind
+         the page rather than over it.
+         It hangs below the tagline's baseline rather than off the top edge: at -0.4rem its muzzle
+         finished level with the tagline, so the line wrapped early to keep out of it. 4.5rem puts
+         the top of its ink 12px under the tagline's last row at a 940px window, which is what lets
+         the tagline run the full measure. It cannot go much lower — its ink is 202px tall and the
+         masthead is about 200px, so past ~5rem the wheels reach the Compose heading.
+         10rem, not 11.5: at 11.5 its ink carried three times the plate's, which made the ornament
+         the heaviest thing on the page. 10rem is 12,500px² of ink against the plate's 5,400 — still
+         the larger object, no longer the loudest. Chosen from a rendered 9/10/11.5 comparison. */
+      .cannon { position: absolute; top: 4.5rem; right: calc(1.25rem - var(--bleed));
+                width: 10rem; height: auto;
+                pointer-events: none; opacity: 0.9; z-index: -1; }
+      [data-theme="press"] .cannon, [data-theme="press-green"] .cannon,
+      [data-theme="tape"] .cannon, [data-theme="liner"] .cannon,
+      [data-theme="broadside"] .cannon { filter: brightness(0.5) saturate(1.35); }
+      /* Gold on a dark ground; on the five light themes it is darkened to bronze instead, because
+         pale gold on cream is a ghost. */
+      [data-theme="press"] .masthead-mark, [data-theme="press-green"] .masthead-mark,
+      [data-theme="tape"] .masthead-mark, [data-theme="liner"] .masthead-mark,
+      [data-theme="broadside"] .masthead-mark { filter: brightness(0.52) saturate(1.3); }
+      [data-theme="press"] .masthead-wisp, [data-theme="press-green"] .masthead-wisp,
+      [data-theme="tape"] .masthead-wisp, [data-theme="liner"] .masthead-wisp,
+      [data-theme="broadside"] .masthead-wisp { filter: brightness(0.5) saturate(1.35); }
+      /* The gun's column belongs to the plate — the smoke and its inscription — because that is
+         what sits beside the gun. It used to be reserved on the whole word block, which put a
+         sentence that is always at least one line long into a measure 200px narrower than the room
+         it has: at a 940px window that cost the tagline its last word, alone on a second line.
+         The tagline runs the full width now; only the plate keeps the column, and the reserve
+         shrinks by the bleed because the gun moved out by exactly that much. */
+      .masthead-word { flex: 1; min-width: 0; padding: 0 0 0.5rem; display: flex; flex-direction: column; }
+      .masthead-plate { padding-right: calc(12.5rem - var(--bleed)); margin-top: auto; }
+      .wordmark { font-family: var(--font-display); font-size: 1.55rem; line-height: 1;
+                  letter-spacing: -0.015em; margin: 0; }
+      .wordmark em { font-style: normal; opacity: 0.45; }
+      .tagline { color: var(--muted); font-size: 0.82rem; margin: 0.3rem 0 0; }
+      /* Centred in the measure, not hung off the text's left edge: it is an ornament between the
+         plate and the gun, and it was sitting flush against the plate with the whole gap left over
+         on the other side. Auto margins do the work, so the centring follows the measure rather
+         than repeating a number that changes with the bleed.
+         The smoke gets the same clearance above and below (0.75rem each), given to it rather than
+         to its neighbours: it is the thing that needs room, and one number set here cannot drift
+         out of step the way two margins on two other rules can. */
+      .masthead-wisp { display: block; width: 100%; max-width: 26rem; height: auto;
+                       margin: 0.75rem auto 0; }
+      /* The inscription: the line the figure is quoting, set where a plate's caption belongs —
+         under the smoke and right, against the gun's column. It stops short of the gun rather than
+         running under it, which is the plate's reserve doing the work, not a margin of its own:
+         gold line-art across small italic is unreadable, and a caption over an ornament is not a
+         caption. Italic, because this is engraved, not claimed. */      .inscription { font-family: var(--font-display); font-style: italic;
+                     font-size: 0.8rem; line-height: 1.35; color: var(--muted);
+                     text-align: right; margin: 0.75rem 0 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img class="cannon" src="/cannon.png" alt="" />
+      <header class="masthead">
+        <img class="masthead-mark" src="/rolling-papers.png" alt="Rolling Papers" />
+        <div class="masthead-word">
+          <p class="tagline">Nostr publisher for podcasts. A local outbox for the posts that go
+            with ’em.</p>
+          <div class="masthead-plate">
+            <img class="masthead-wisp" src="/wisp.png" alt="" width="760" height="140" />
+            <p class="inscription">Roll your own, buster.</p>
+          </div>
+        </div>
+      </header>
+      <h1 id="lane-title">Compose</h1>
+      <p class="meta" id="lane-meta"></p>
+
+      <aside id="setup" hidden>
+        <strong id="setup-intro">Two questions before you start</strong>
+        <p class="hint" id="setup-intro-hint" style="margin:0.35rem 0 0.9rem">
+          This app has no show baked in. Tell it which feed to read and which signer to publish with.
+        </p>
+
+        <div id="setup-name-step">
+          <label for="setup-name">What should this account be called?</label>
+          <input id="setup-name" type="text" placeholder="e.g. My Show" />
+          <p class="hint" id="setup-name-result" style="margin:0.35rem 0 0">
+            Just the label on the switch — your npub is what clients see.
+          </p>
+        </div>
+
+        <div id="setup-feed-step" style="margin-top:1rem">
+          <div id="setup-feed-controls">
+            <label for="setup-feed">Your podcast <span class="hint">— feed URL, website, or an episode link</span></label>
+            <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap">
+              <input id="setup-feed" type="text" placeholder="https://…/rss/… or your site" style="flex:1; min-width:18rem" />
+              <button type="button" class="ghost" id="setup-feed-check">Find it</button>
+              <button type="button" class="ghost" id="setup-feed-skip">No podcast</button>
+            </div>
+            <p class="hint" id="setup-feed-result" style="margin:0.4rem 0 0"></p>
+
+            <p class="hint" style="margin:0.6rem 0 0">
+              Don't have any of those?
+              <button type="button" class="ghost" id="setup-search-toggle">Search by show name</button>
+            </p>
+            <div id="setup-search-box" hidden style="margin-top:0.5rem">
+              <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap">
+                <input id="setup-search-term" type="text" placeholder="show name" style="flex:1; min-width:14rem" />
+                <button type="button" class="ghost" id="setup-search-go">Search</button>
+              </div>
+              <p class="hint" style="margin:0.35rem 0 0">
+                This one asks Apple's podcast directory, so the words you type leave this machine.
+              </p>
+              <div id="setup-search-results"></div>
+            </div>
+          </div>
+
+          <!-- Saying "no podcast" is an answer, not a door that locks behind you. The controls are
+               hidden rather than replaced, so this button can bring back exactly what was there. -->
+          <div id="setup-feed-skipped" hidden>
+            <p class="hint" style="margin:0">
+              No feed — notes and articles publish without episode ids.
+              <button type="button" class="ghost" id="setup-feed-resume">Add a podcast</button>
+            </p>
+          </div>
+        </div>
+
+        <div id="setup-identity-step" style="margin-top:1rem">
+          <p class="hint" id="setup-identity-result" style="margin:0">Then pair a signer.</p>
+          <!-- The button is a sibling of that paragraph, never a child of it. Setting a paragraph's
+               textContent replaces its children, which is how the first successful pair used to
+               destroy the only Pair control on the page until the app restarted. -->
+          <p id="setup-pair-row" style="margin:0.5rem 0 0">
+            <button type="button" class="ghost" id="setup-pair">Pair a signer</button>
+          </p>
+        </div>
+      </aside>
+
+      <div class="lane-bar">
+        <label for="lane-picker" class="identity-label">Composing</label>
+        <select id="lane-picker" class="lane-select"></select>
+        <span class="hint" id="lane-hint"></span>
+      </div>
+
+      <div id="identity-bar" class="identity-bar" hidden>
+        <span class="identity-label">Publishing as</span>
+        <div id="identity-options" class="identity-options"></div>
+        <span id="identity-note" class="hint"></span>
+        <button type="button" class="ghost" id="identity-remove" hidden>Remove</button>
+        <!-- Only ever visible beside an existing identity, so it says what it is for. "Pair a signer"
+             here read as a step the person had skipped, and pressing it asks the signer to connect a
+             key it already holds — which is the refusal that sent one of them looking for a logout. -->
+        <button type="button" class="ghost" id="pair-btn" style="margin-left:auto">Pair another signer</button>
+      </div>
+
+      <aside id="amy-missing" class="fail" hidden>
+        <strong>amy is missing</strong>
+        <p class="hint" style="margin:0.4rem 0 0">
+          This app signs and publishes through <code>amy</code> (the Amethyst CLI). A release archive
+          carries it in <code>vendor/amy/&lt;version&gt;</code> beside the program, so an unpack that
+          left that folder behind is the usual cause — unpack the whole archive again.
+          Running from source, or want your own copy? Install <code>amy</code> and put it on your
+          PATH, or point <code>AMY_ROOT</code> at it.
+        </p>
+        <p class="hint" id="amy-missing-detail" style="margin:0.4rem 0 0"></p>
+      </aside>
+
+      <aside id="pair-panel" hidden>
+        <div style="display:flex; gap:1.25rem; align-items:flex-start; flex-wrap:wrap">
+          <div id="pair-qr" style="background:#fff; padding:8px; border-radius:4px; line-height:0"></div>
+          <div style="flex:1; min-width:16rem">
+            <strong>Scan this with your signer</strong>
+            <p class="hint" id="pair-status" style="margin:0.4rem 0 0.8rem">starting…</p>
+            <p class="hint" style="margin:0 0 0.8rem">
+              Your signer holds the key — Amber, Clave, nsec.app, or anything else that speaks NIP-46. This machine only gets a connection that can ask it to sign.
+              It waits a few minutes for you to scan.
+            </p>
+            <label class="switch" style="margin:0 0 0.9rem">
+              <input type="checkbox" id="pair-trust">
+              <span>let your signer stop asking for each publish (pre-approve kinds 1, 30023, 30402)</span>
+            </label>
+            <button type="button" class="ghost" id="pair-cancel">Cancel</button>
+          </div>
+        </div>
+      </aside>
+
+      <form id="form" novalidate>
+        <fieldset id="episode-fieldset">
+          <legend>Episode</legend>
+          <label for="episode-picker">Pick an episode <span class="hint" id="feed-hint">— from your RSS feed</span></label>
+          <select id="episode-picker">
+            <option value="">— choose, or fill the ids below by hand —</option>
+          </select>
+          <div id="context-fields"></div>
+        </fieldset>
+
+        <div id="events"></div>
+
+        <div class="actions">
+          <button type="submit">Save draft</button>
+          <button type="button" class="ghost" id="preview-btn">Preview</button>
+          <button type="button" id="publish-btn">Publish</button>
+          <span class="hint" id="publish-note"></span>
+        </div>
+      </form>
+
+      <div id="preview-warnings"></div>
+
+      <aside id="status" hidden></aside>
+
+      <h2>Drafts</h2>
+      <table>
+        <thead><tr><th>Episode</th><th>Events</th><th>Updated</th><th></th></tr></thead>
+        <tbody id="drafts"></tbody>
+      </table>
+
+      <p class="meta" id="about"></p>
+
+      <h2>Published</h2>
+      <table>
+        <thead><tr><th>Event</th><th>Account</th><th>Relays</th><th></th></tr></thead>
+        <tbody id="published"></tbody>
+      </table>
+
+      <!-- Collapsed on purpose. A relay list is not something anyone has to understand to publish
+           their first episode, and a new account that wanders in here can give itself a problem it
+           did not have. Closed by default, below the record, and never mentioned in first run. -->
+      <details id="advanced" style="margin-top:2.75rem">
+        <summary><h2 style="display:inline;margin:0">Relays (advanced)</h2></summary>
+        <p class="hint" style="margin:0.5rem 0 0">
+          Where this account reads and writes. Write is where your posts are put and where people find
+          them; read is where you follow others. Nothing above needs this to work.
+        </p>
+        <p class="meta" id="relay-state" style="margin:0.75rem 0 0"></p>
+        <table>
+          <thead><tr><th>Relay</th><th style="width:5rem">Write</th><th style="width:5rem">Read</th><th></th></tr></thead>
+          <tbody id="relay-rows"></tbody>
+        </table>
+        <div class="actions">
+          <input id="relay-new" type="text" placeholder="wss://relay.example" style="flex:1;min-width:16rem" />
+          <button type="button" class="ghost" id="relay-add">Add relay</button>
+          <button type="button" id="relay-save">Save relay list</button>
+          <span class="hint" id="relay-note"></span>
+        </div>
+        <aside id="relay-status" hidden></aside>
+      </details>
+    </main>
+
+    <script>
+      // Plain JS. No build step, no framework, and no validation logic: the server decides
+      // what is valid, this only renders what it says (AGENTS.md rule 3).
+      const SESSION_TOKEN = "__SESSION_TOKEN__";
+
+      /** Every mutating call goes through here so the token is never forgotten. */
+      function writeFetch(url, init = {}) {
+        return fetch(url, {
+          ...init,
+          headers: { ...(init.headers || {}), "x-rolling-papers-token": SESSION_TOKEN },
+        });
+      }
+
+      const el = (tag, props = {}, text) => {
+        const node = document.createElement(tag);
+        Object.assign(node, props);
+        if (text !== undefined) node.textContent = text;
+        return node;
+      };
+
+      let lane = null;
+      let lanes = [];
+      let laneId = null;
+      let identities = [];
+      let selectedIdentity = null;
+      let relaysShown = [];
+      let currentId = null;
+      /** What the user has typed, per event, so re-renders don't lose it. */
+      let bundle = { context: {}, events: {} };
+      /** True when there is a feed to pick episodes from (not merely an answered question). */
+      let feedReady = false;
+      /**
+       * Guid → the name that guid has in the feed we read. Only a name for the evidence, never a
+       * substitute for it: a guid typed by hand has no entry and stays exactly as typed.
+       */
+      let feedNames = new Map();
+      /** The last preview payload, so a feed name that arrives late can be drawn into it. */
+      let lastPreview = null;
+
+      const statusEl = document.getElementById("status");
+      const eventsEl = document.getElementById("events");
+      const contextEl = document.getElementById("context-fields");
+
+      function showStatus(html, ok) {
+        statusEl.hidden = false;
+        statusEl.innerHTML = "";
+        statusEl.classList.toggle("ok", Boolean(ok));
+        statusEl.classList.toggle("fail", !ok);
+        if (typeof html === "string") statusEl.innerHTML = html;
+        else statusEl.appendChild(html);
+      }
+
+      // An npub short enough to read in a button bar and in a confirm, long enough to tell two
+      // keys apart at a glance. The name is ours and can be similar; the key is the fact.
+      function shortNpub(npub) {
+        if (!npub) return "no key";
+        return npub.length > 18 ? npub.slice(0, 12) + "…" + npub.slice(-4) : npub;
+      }
+
+      function relaysLabel() {
+        if (!relaysShown.length) return "…";
+        const shown = relaysShown.slice(0, 2).map((r) => r.replace("wss://", "").replace(/\/$/, ""));
+        const extra = relaysShown.length > 2 ? ` +${relaysShown.length - 2}` : "";
+        return shown.join(" + ") + extra;
+      }
+
+      function renderIdentities() {        const bar = document.getElementById("identity-bar");
+        const options = document.getElementById("identity-options");
+        const note = document.getElementById("identity-note");
+        if (!identities.length) {
+          bar.hidden = true;
+          return;
+        }
+        bar.hidden = false;
+        options.innerHTML = "";
+        for (const identity of identities) {
+          const button = el("button", { type: "button", textContent: identity.name });
+          button.setAttribute("aria-pressed", String(identity.id === selectedIdentity?.id));
+          button.addEventListener("click", () => {
+            selectedIdentity = identity;
+            relaysShown = identity.relays || [];
+            renderIdentities();
+            renderActions();
+          });
+          options.appendChild(button);
+        }
+        // Only offered once there is something to remove, so a fresh install never shows it.
+        document.getElementById("identity-remove").hidden = !selectedIdentity;
+        note.textContent =
+          shortNpub(selectedIdentity?.npub) +
+          " · " +
+          (selectedIdentity?.note ? selectedIdentity.note + " · " : "") +
+          (selectedIdentity?.relaysFromPubkey
+            ? `${relaysShown.length} relays from its NIP-65 list`
+            : `${relaysShown.length} fallback relays (no NIP-65 list found)`);
+        if (selectedIdentity?.unavailable)
+          note.textContent = shortNpub(selectedIdentity.npub) + " · relay list unavailable — amy is not installed";
+      }
+
+      /**
+       * A draft remembers who it was written for. Opening one selects that identity again, so a
+       * draft saved under one npub is never one press away from publishing as another.
+       */
+      function selectDraftsIdentity(draft) {
+        const id = draft?.fields?.identity;
+        if (!id) return;
+        const owner = identities.find((i) => i.id === id);
+        if (!owner || owner.id === selectedIdentity?.id) return;
+        selectedIdentity = owner;
+        relaysShown = owner.relays || [];
+        renderIdentities();
+        renderActions();
+      }
+
+      function renderActions() {
+        document.getElementById("publish-btn").textContent = "Publish to " + relaysLabel();
+        document.getElementById("publish-note").textContent =
+          "Signed by your account and public the moment it is sent. It cannot be unsent.";
+      }
+
+      function renderContext() {
+        contextEl.innerHTML = "";
+        for (const field of lane.context) {
+          const wrap = el("div");
+          const label = el("label", { htmlFor: "c-" + field.key }, field.label);
+          if (!field.required) label.appendChild(el("span", { className: "hint" }, " (optional)"));
+          if (field.hint) label.appendChild(el("span", { className: "hint" }, " — " + field.hint));
+          wrap.appendChild(label);
+          const input = el("input", { id: "c-" + field.key, type: "text" });
+          input.value = bundle.context[field.key] ?? "";
+          input.addEventListener("input", () => (bundle.context[field.key] = input.value));
+          wrap.appendChild(input);
+          contextEl.appendChild(wrap);
+        }
+      }
+
+      function renderEvents() {
+        eventsEl.innerHTML = "";
+        const fieldset = el("fieldset");
+        fieldset.appendChild(el("legend", {}, "Events"));
+        for (const spec of lane.events) {
+          const state = (bundle.events[spec.id] ??= {
+            enabled: spec.defaultOn,
+            attach: spec.attachDefault,
+            reference: spec.reference?.defaultOn ?? false,
+            fields: {},
+          });
+
+          const card = el("div", { className: "event-card" });
+          if (!state.enabled) card.classList.add("off");
+
+          const head = el("div", { className: "event-head" });
+          const include = el("input", { type: "checkbox", id: "e-" + spec.id });
+          include.checked = state.enabled;
+          include.addEventListener("change", () => {
+            state.enabled = include.checked;
+            renderEvents();
+            renderPreviewSoon();
+          });
+          const headLabel = el("label", { htmlFor: "e-" + spec.id, style: "margin:0;text-transform:none;letter-spacing:0;font-size:1rem" }, spec.label);
+          head.append(include, headLabel, el("span", { className: "kind" }, "kind " + spec.kind));
+          card.appendChild(head);
+          card.appendChild(el("p", { className: "event-desc" }, spec.description));
+
+          // A republish of an addressable kind is a revision, not a second event, and that is why
+          // its text is deliberately left in the form after publishing. Said here, once, where the
+          // text is — a status line after a publish scrolls away and leaves the question behind.
+          if (spec.kind >= 30000 && spec.kind < 40000) {
+            card.appendChild(
+              el("p", { className: "hint", style: "margin:0.3rem 0 0" },
+                `Editable: publishing again replaces this same ${spec.label.toLowerCase()} rather than making a second one, which is why the text stays here after a publish.`),
+            );
+          }
+
+          const switches = el("div", { className: "switches" });
+
+          // Only offer the attachment switch where it changes something.
+          if (spec.tags.some((t) => t.episode)) {
+            const attachWrap = el("label", { className: "switch" });
+            const attach = el("input", { type: "checkbox" });
+            attach.checked = state.attach;
+            attach.addEventListener("change", () => {
+              state.attach = attach.checked;
+              renderEvents();
+              renderPreviewSoon();
+            });
+            attachWrap.append(attach, el("span", {}, "attached to the show (adds the episode ids)"));
+            switches.appendChild(attachWrap);
+          }
+
+          for (const toggleSpec of spec.toggles ?? []) {
+            const wrap = el("label", { className: "switch" });
+            const input = el("input", { type: "checkbox" });
+            state.toggles ??= {};
+            input.checked = Boolean(state.toggles[toggleSpec.id]);
+            input.addEventListener("change", () => {
+              state.toggles[toggleSpec.id] = input.checked;
+              renderPreviewSoon();
+            });
+            wrap.append(input, el("span", {}, toggleSpec.label));
+            // A switch that changes what a reader sees owes the reader an explanation, and this
+            // one changes it in clients we cannot show. Outside the label so hovering the "?"
+            // does not tick the box.
+            if (toggleSpec.hint) {
+              const row = el("span", { style: "display:inline-flex;align-items:center;gap:0.3rem" });
+              const tip = el("span", { className: "tip", title: toggleSpec.hint, tabIndex: 0 }, "?");
+              tip.setAttribute("aria-label", `${toggleSpec.label}: ${toggleSpec.hint}`);
+              row.append(wrap, tip);
+              switches.appendChild(row);
+            } else {
+              switches.appendChild(wrap);
+            }
+          }
+
+          if (spec.reference) {
+            const refWrap = el("label", { className: "switch" });
+            const ref = el("input", { type: "checkbox" });
+            ref.checked = Boolean(state.reference);
+            ref.addEventListener("change", () => {
+              state.reference = ref.checked;
+              renderPreviewSoon();
+            });
+            refWrap.append(ref, el("span", {}, spec.reference.label));
+            switches.appendChild(refWrap);
+          }
+          card.appendChild(switches);
+
+          for (const field of spec.fields) {
+            const wrap = el("div");
+            const label = el("label", { htmlFor: `f-${spec.id}-${field.key}` }, field.label);
+            if (!field.required) label.appendChild(el("span", { className: "hint" }, " (optional)"));
+            wrap.appendChild(label);
+            const multiline = field.kind === "longtext" || field.kind === "lines";
+            const input = multiline
+              ? el("textarea", { id: `f-${spec.id}-${field.key}` })
+              : el("input", { id: `f-${spec.id}-${field.key}`, type: "text" });
+            if (field.placeholder) input.placeholder = field.placeholder;
+            if (field.kind === "lines") input.rows = 3;
+            input.value = state.fields[field.key] ?? "";
+            input.addEventListener("input", () => {
+              state.fields[field.key] = input.value;
+              renderPreviewSoon();
+            });
+            wrap.appendChild(input);
+            card.appendChild(wrap);
+          }
+
+          const preview = el("div", { className: "preview", id: "preview-" + spec.id });
+          card.appendChild(preview);
+          fieldset.appendChild(card);
+        }
+        eventsEl.appendChild(fieldset);
+        syncEpisodeBlock();
+      }
+
+      /**
+       * The episode ids are only meaningful for an event attached to the show — the server
+       * ignores them otherwise (prepareBundle). The form has to read the same rule, or it sits
+       * there demanding a Podcast GUID that never reaches the event.
+       */
+      function syncEpisodeBlock() {
+        if (!lane) return;
+        const attached = lane.events.some((spec) => {
+          const state = bundle.events[spec.id];
+          return Boolean(state?.enabled && state?.attach && spec.tags.some((t) => t.episode));
+        });
+        document.getElementById("episode-fieldset").hidden = !attached;
+        document.getElementById("lane-hint").textContent =
+          attached && !feedReady
+            ? "no feed yet — add one above and its episodes appear here, or fill the ids by hand"
+            : "";
+      }
+
+      /**
+       * A guid is what publishes and what a client matches on; a name is only there because no
+       * one can check a uuid by eye. Both go on the line — "attached to this episode Ep. 42
+       * (42e9582c…)" — so the name reassures and the id still stands in front of you.
+       */
+      function nameTheIds(line) {
+        let out = line;
+        for (const [guid, name] of feedNames) {
+          if (!guid || !name) continue;
+          let at = out.indexOf(guid);
+          while (at !== -1) {
+            const before = at === 0 ? " " : out[at - 1];
+            const after = out[at + guid.length] ?? " ";
+            // The guid has to stand alone. Hosts put the episode guid inside the audio filename
+            // (podhome does), so a name dropped in there turns a working URL into a broken one.
+            if (!/[\s\u2014]/.test(before) || !/[\s.,)\u2014]/.test(after)) {
+              at = out.indexOf(guid, at + guid.length);
+              continue;
+            }
+            const replacement = `${name} (${guid.slice(0, 8)}…)`;
+            out = out.slice(0, at) + replacement + out.slice(at + guid.length);
+            at = out.indexOf(guid, at + replacement.length);
+          }
+        }
+        return out;
+      }
+
+      function renderPreviewPayload(events) {
+        for (const spec of lane.events) {
+          const box = document.getElementById("preview-" + spec.id);
+          if (!box) continue;
+          box.innerHTML = "";
+          const built = events?.find((e) => e.id === spec.id);
+          if (!built || !built.enabled) {
+            box.appendChild(el("p", { className: "hint", style: "margin:0" }, "not included"));
+            continue;
+          }
+          box.appendChild(el("h4", {}, "will publish"));
+          const list = el("ul");
+          for (const line of built.summary) list.appendChild(el("li", {}, nameTheIds(line)));
+          box.appendChild(list);
+          // The summary says what the tags mean; this says what a reader ends up looking at. The
+          // difference between the two is the whole reason the note used to read as bare text.
+          const textBox = el("details");
+          textBox.appendChild(el("summary", { className: "hint" }, "the text as readers get it"));
+          textBox.appendChild(
+            el("pre", { className: "hint", style: "white-space:pre-wrap;margin:0.3rem 0 0" }, built.content || "(empty)"),
+          );
+          box.appendChild(textBox);
+          const details = el("details");
+          details.appendChild(el("summary", { className: "hint" }, "the raw tags"));
+          details.appendChild(el("pre", { className: "hint" }, JSON.stringify(built.tags, null, 2)));
+          box.appendChild(details);
+        }
+      }
+
+      let previewTimer = null;
+      function renderPreviewSoon() {
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(fetchPreview, 250);
+      }
+
+      async function fetchPreview() {
+        try {
+          const res = await writeFetch("/api/preview", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ lane: laneId, bundle, identity: selectedIdentity?.id }),
+          });
+          const payload = await res.json();
+          lastPreview = payload.events || [];
+          renderPreviewPayload(lastPreview);
+
+          const warnBox = document.getElementById("preview-warnings");
+          if (warnBox) {
+            warnBox.innerHTML = "";
+            for (const w of payload.warnings || []) {
+              warnBox.appendChild(
+                el("div", { className: "hint", style: "margin-top:0.35rem; color:var(--accent)" },
+                  `⚠ ${w.message}`),
+              );
+            }
+          }
+
+          if (payload.errors?.length) {
+            const list = el("ul");
+            for (const err of payload.errors) {
+              list.appendChild(el("li", {}, `[${err.event ? err.event + " · " : ""}${err.where}] ${err.message}`));
+            }
+            const box = el("div");
+            box.appendChild(el("strong", {}, "Not ready to publish:"));
+            box.appendChild(list);
+            showStatus(box, false);
+          } else if (!statusEl.classList.contains("ok")) {
+            statusEl.hidden = true;
+          }
+        } catch {
+          /* preview is a convenience; Save still validates server-side */
+        }
+      }
+
+      async function loadLane(id, opts = {}) {
+        lane = await (await fetch(`/api/lane?lane=${encodeURIComponent(id)}`)).json();
+        laneId = lane.id;
+        document.getElementById("lane-title").textContent = `Compose — ${lane.title}`;
+        document.getElementById("lane-meta").textContent =
+          `lane ${lane.id} · conventions v${lane.conventionsVersion} · ` +
+          lane.events.map((e) => `${e.label} (kind ${e.kind})`).join(" + ");
+
+        // Fresh bundle for this lane.
+        bundle = { context: {}, events: {} };
+        for (const spec of lane.events) {
+          bundle.events[spec.id] = {
+            enabled: spec.defaultOn,
+            attach: spec.attachDefault,
+            reference: spec.reference?.defaultOn ?? false,
+            toggles: Object.fromEntries((spec.toggles ?? []).map((t) => [t.id, t.defaultOn])),
+            fields: {},
+          };
+        }
+        currentId = null;
+        renderContext();
+        renderEvents();
+        // The episode block is only useful when there is a feed to pick from, or when the
+        // lane cannot work without one (the podcast lane errors if it is left empty).
+        const setupInfo = await (await fetch("/api/setup")).json();
+        feedReady = Boolean(setupInfo.hasFeed && !setupInfo.feedSkipped);
+        // Whether the episode block is on screen is the events' business, not the lane's:
+        // renderEvents has just run and called syncEpisodeBlock() — but it ran *before* feedReady
+        // was known, so the hint said "no feed yet" beside a picker holding twenty episodes. Ask
+        // it again now that the answer is in hand.
+        syncEpisodeBlock();
+        if (lane.context.length) await loadFeed();
+        if (!opts.skipPreview) fetchPreview();
+      }
+
+      async function loadFeed() {
+        try {
+          const feed = await (await fetch("/api/feed")).json();
+          const picker = document.getElementById("episode-picker");
+          // Replacing the list rather than appending to it: this runs again after a feed is
+          // added, and a picker that lists every episode twice is worse than an empty one.
+          for (const old of picker.querySelectorAll("option[data-episode]")) old.remove();
+          picker.value = "";
+          document.getElementById("feed-hint").textContent =
+            feed.title ? `— from “${feed.title}” (${feed.episodes.length} episodes)` : "— from your RSS feed";
+          // Rebuilt with the picker, so the preview can never name an episode this feed has
+          // stopped listing.
+          feedNames = new Map();
+          if (feed.podcastGuid && feed.title) feedNames.set(feed.podcastGuid, feed.title);
+          for (const ep of feed.episodes) {
+            const option = el("option", { value: ep.guid }, `${ep.title}${ep.published ? " · " + new Date(ep.published).toLocaleDateString() : ""}`);
+            option.dataset.audio = ep.audioUrl;
+            // The episode's own page. Nothing draws it but a link preview, and only when the note
+            // carries it — see the "put the episode link in the note" switch.
+            option.dataset.link = ep.link || "";
+            // The artwork, for the same reason inverted: a picture is what a client draws when it
+            // will not preview the page at all.
+            option.dataset.image = ep.image || "";
+            option.dataset.episode = "1";
+            picker.appendChild(option);
+            if (ep.guid && ep.title) feedNames.set(ep.guid, ep.title);
+          }
+          // The names arrive after the preview on a fresh load. Re-rendering the payload we already
+          // have puts them in without asking the server the same question twice.
+          if (lastPreview) renderPreviewPayload(lastPreview);
+          if (lane.context.some((f) => f.key === "podcastGuid") && feed.podcastGuid && !bundle.context.podcastGuid) {
+            bundle.context.podcastGuid = feed.podcastGuid;
+            renderContext();
+          }
+          picker.addEventListener("change", () => {
+            const chosen = picker.selectedOptions[0];
+            if (!chosen || !chosen.value) return;
+            bundle.context.itemGuid = chosen.value;
+            bundle.context.audioUrl = chosen.dataset.audio || "";
+            bundle.context.episodeLink = chosen.dataset.link || "";
+            if (feed.podcastGuid) bundle.context.podcastGuid = feed.podcastGuid;
+            // The picture belongs to the episode, so picking one brings it along — into the field,
+            // not behind a switch: it is editable and clearable, and the preview below the card
+            // shows exactly what a reader gets either way. Written into whichever events declare an
+            // `image` field, so a second lane that gains one does not need code here.
+            for (const spec of lane.events) {
+              if (!spec.fields.some((f) => f.key === "image")) continue;
+              const state = bundle.events[spec.id];
+              if (!state) continue;
+              state.fields.image = chosen.dataset.image || "";
+              const input = document.getElementById(`f-${spec.id}-image`);
+              if (input) input.value = state.fields.image;
+            }
+            renderContext();
+            renderPreviewSoon();
+          });
+        } catch {
+          /* the feed is a convenience */
+        }
+      }
+
+      function valuesToBundle() {
+        return bundle;
+      }
+
+      async function save() {
+        const res = await writeFetch("/api/drafts", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: currentId ?? undefined, lane: laneId, bundle: valuesToBundle(), identity: selectedIdentity?.id }),
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          const list = el("ul");
+          for (const err of payload.errors || [{ where: "form", message: "unknown error" }]) {
+            list.appendChild(el("li", {}, `[${err.event ? err.event + " · " : ""}${err.where}] ${err.message}`));
+          }
+          const box = el("div");
+          box.appendChild(el("strong", {}, "Not saved:"));
+          box.appendChild(list);
+          showStatus(box, false);
+          return null;
+        }
+        currentId = payload.draft.id;
+        await loadDrafts();
+        return payload;
+      }
+
+      document.getElementById("form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const payload = await save();
+        if (payload) showStatus(`Saved <code>${payload.draft.id}</code>.`, true);
+      });
+
+      document.getElementById("preview-btn").addEventListener("click", async () => {
+        await save();
+        await fetchPreview();
+      });
+
+      document.getElementById("publish-btn").addEventListener("click", async () => {
+        const saved = await save();
+        if (!saved) return;
+        const whose = selectedIdentity
+          ? `${selectedIdentity.name} (${shortNpub(selectedIdentity.npub)})`
+          : "no identity selected";
+        if (!confirm(`Publish as ${whose} to ${relaysLabel()}? A signed event on a public relay cannot be unpublished.`)) return;
+
+        const button = document.getElementById("publish-btn");
+        button.disabled = true;
+        button.textContent = "Publishing…";
+        try {
+          const res = await writeFetch(`/api/drafts/${currentId}/publish`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ confirm: true, identity: selectedIdentity?.id }),
+          });
+          const payload = await res.json();
+          const box = el("div");
+          if (payload.results?.length) {
+            box.appendChild(el("strong", {}, payload.ok ? "Published." : "Partly published."));
+            for (const result of payload.results) {
+              box.appendChild(el("div", { style: "margin-top:0.6rem;font-weight:600" }, `${result.label} (kind ${result.kind})`));
+              const list = el("ul");
+              for (const relay of result.published_to) list.appendChild(el("li", {}, "✅ " + relay));
+              for (const r of result.rejected_by) list.appendChild(el("li", {}, `❌ ${r.relay} — ${r.reason}`));
+              for (const e of result.errors) list.appendChild(el("li", {}, `[${e.where}] ${e.message}`));
+              box.appendChild(list);
+              if (result.event_id) box.appendChild(el("div", { className: "hint" }, "event " + result.event_id));
+            }
+          } else {
+            box.appendChild(el("strong", {}, "Nothing published."));
+            const list = el("ul");
+            for (const e of payload.errors || []) list.appendChild(el("li", {}, `[${e.where}] ${e.message}`));
+            box.appendChild(list);
+          }
+          showStatus(box, Boolean(payload.ok));
+          await loadPublished();
+          if (payload.ok) await clearAfterPublish(payload.results ?? []);
+        } finally {
+          button.disabled = false;
+          renderActions();
+        }
+      });
+
+      /**
+       * After a publish, the screen should be ready for the next thing — and whether that means
+       * "empty again" or "still here to revise" is decided by the kind, not by taste.
+       *
+       * An addressable kind (30000–39999) republishes under the same `d`, so the text stays: the
+       * next publish is a revision of the same event. A kind 1 has no address, so keeping the text
+       * is an invitation to post it twice. Either way the draft that was just published is now a
+       * record, and the form starts a new one.
+       */
+      async function clearAfterPublish(results) {
+        const addressable = (kind) => kind >= 30000 && kind < 40000;
+        const kept = [];
+        const cleared = [];
+        for (const spec of lane.events) {
+          const state = bundle.events[spec.id];
+          if (!state) continue;
+          const published = results.find((r) => r.event_id && r.kind === spec.kind && r.label === spec.label);
+          if (!published) continue;
+          if (addressable(spec.kind)) kept.push(spec.label.toLowerCase());
+          else {
+            state.fields = {};
+            state.reference = false;
+            cleared.push(spec.label.toLowerCase());
+          }
+        }
+        currentId = null;
+        renderEvents();
+        syncEpisodeBlock();
+        fetchPreview();
+
+        const parts = [];
+        if (cleared.length) parts.push(`the ${cleared.join(" and ")} ${cleared.length > 1 ? "are" : "is"} cleared, ready for the next one`);
+        if (kept.length) parts.push(`the ${kept.join(" and ")} stayed, so publishing again is a revision of the same event`);
+        if (parts.length) showStatus(`Published. ${parts.join("; ")}. The draft that went out is in the list below.`, true);
+      }
+
+      let pairTimer = null;
+      async function startPairing() {
+        const panel = document.getElementById("pair-panel");
+        const status = document.getElementById("pair-status");
+        const qr = document.getElementById("pair-qr");
+        panel.hidden = false;
+        qr.innerHTML = "";
+        // Forget what was drawn before: the "already shown" guard used to survive a second
+        // attempt, so clearing the box and asking again left the panel with no code in it.
+        delete qr.dataset.uri;
+        status.textContent = "asking amy for an offer…";
+
+        const res = await writeFetch("/api/pair", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            account: selectedIdentity?.account ?? "default",
+            // The signer shows this string in its approval prompt, so it has to be the name the
+            // person typed for this account — not a placeholder they would not recognise in
+            // their signer's list of connections.
+            name: (document.getElementById("setup-name")?.value ?? "").trim() || "Rolling Papers",
+            trusted: document.getElementById("pair-trust").checked,
+          }),
+        });
+        if (!res.ok) {
+          status.textContent = "could not start pairing: " + (await res.text()).slice(0, 120);
+          return;
+        }
+        pollPairing();
+        if (pairTimer) clearInterval(pairTimer);
+        pairTimer = setInterval(pollPairing, 2000);
+      }
+
+      async function pollPairing() {
+        const state = await (await fetch("/api/pair")).json();
+        const status = document.getElementById("pair-status");
+        const qr = document.getElementById("pair-qr");
+
+        if (state.status === "waiting") {
+          status.textContent = state.uri
+            ? "waiting for your signer to answer — scan the code, then approve."
+            : "asking amy for an offer…";
+          // A blank white square while amy starts looks like a broken QR, not a pending one.
+          if (!state.uri && !qr.dataset.uri) {
+            qr.innerHTML = '<p class="hint" style="margin:0;color:#333">asking amy…</p>';
+          }
+          // Keyed on the offer itself, not on a flag set once: a second attempt is a different
+          // offer, and the code has to be drawn again for it.
+          if (state.uri && qr.dataset.uri !== state.uri) {
+            qr.innerHTML = `<img alt="pairing QR" width="240" height="240" src="/api/pair/qr?t=${Date.now()}">`;
+            qr.dataset.uri = state.uri;
+          }
+          return;
+        }
+
+        if (pairTimer) { clearInterval(pairTimer); pairTimer = null; }
+        if (state.status === "paired") {
+          status.textContent = `paired as ${state.npub ?? "your account"}`;
+          qr.innerHTML = "";
+          await loadIdentities();
+          await loadSetup();
+          await loadAbout();
+          // The panel's job is done. Leaving it up — with the QR gone and a pre-approve switch
+          // nobody can act on — reads as a step still to take.
+          document.getElementById("pair-panel").hidden = true;
+          showStatus(
+            `Paired as <code>${shortNpub(state.npub ?? "your account")}</code> — the identity switch is below.`,
+            true,
+          );
+        } else if (state.status === "failed") {
+          status.textContent = state.error || "pairing failed";
+          qr.innerHTML = "";
+        }
+      }
+
+      async function saveName() {
+        const input = document.getElementById("setup-name");
+        if (!input) return;
+        const name = input.value.trim();
+        if (!name) return;
+        await writeFetch("/api/setup/name", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        document.getElementById("setup-name-result").textContent = `Publishing as “${name}” once a signer is paired.`;
+      }
+
+      async function loadSetup() {
+        const setup = await (await fetch("/api/setup")).json();
+        const panel = document.getElementById("setup");
+        panel.hidden = !setup.needsSetup && !setup.feedSkipped;
+
+        const feedResult = document.getElementById("setup-feed-result");
+        const identityResult = document.getElementById("setup-identity-result");
+
+        const nameInput = document.getElementById("setup-name");
+        if (nameInput) nameInput.value = setup.identityName ?? "";
+        // The label belongs to the *next* pairing. Asking someone who already has a signer what
+        // "this account" should be called reads as though theirs was forgotten.
+        document.getElementById("setup-name-step").hidden = setup.hasIdentity;
+
+        // Toggling two blocks rather than rewriting one: the feed controls are what "Add a
+        // podcast" needs to bring back, and markup that replaces itself cannot come back.
+        // Driven by `feedSkipped` alone. Testing `hasFeed` here was the bug: skipping and
+        // resuming are both "has an answer", so the resume click left this branch unrun and
+        // the controls stayed hidden — the button posted, and the screen never moved.
+        document.getElementById("setup-feed-controls").hidden = setup.feedSkipped;
+        document.getElementById("setup-feed-skipped").hidden = !setup.feedSkipped;
+        if (!setup.feedSkipped) {
+          feedResult.textContent = setup.show
+            ? `✓ ${setup.show.title} — ${setup.show.episodes} episodes`
+            : setup.feedUrl
+              ? `Feed saved: ${setup.feedUrl}`
+              : "";
+        }
+
+        // Skipping the feed is a standing choice, not a finished one: keep the panel reachable
+        // once the signer is paired, or "Add a podcast" has nowhere to live. The heading says
+        // what is actually being asked — telling someone to answer "two questions" when they
+        // have already answered one reads like the app forgot they were here.
+        const done = setup.hasIdentity;
+        document.getElementById("setup-intro").textContent = setup.feedSkipped
+          ? "No podcast feed"
+          : done
+            ? "Your podcast feed"
+            : "Two questions before you start";
+        document.getElementById("setup-intro-hint").textContent = setup.feedSkipped
+          ? "Notes and articles still publish. Point it at a feed and the episode ids get filled in for you."
+          : done
+            ? "Point it at a feed and the episode ids get filled in for you — or leave it out and publish without them."
+            : "This app has no show baked in. Tell it which feed to read and which signer to publish with.";
+
+        // Both branches, always. Writing only the "has identity" case left the panel saying
+        // "Publishing as X" after a logout, with no way back to pairing until a restart.
+        identityResult.textContent = setup.hasIdentity
+          ? `Publishing as ${setup.identities[0].name} (${setup.identities[0].npub.slice(0, 12)}…)`
+          : "Then pair a signer.";
+        document.getElementById("setup-pair-row").hidden = Boolean(setup.hasIdentity);
+        return setup;
+      }
+
+      /**
+       * A feed was just accepted. The compose screen still holds the previous show's episodes and
+       * still believes there is no feed, so both have to be rebuilt — finding the feed used to
+       * leave the picker empty until the window was reopened.
+       */
+      async function afterFeedChosen() {
+        feedReady = true;
+        await loadLanes();
+        await loadSetup();
+        if (lane?.context.length) await loadFeed();
+        syncEpisodeBlock();
+        fetchPreview();
+      }
+
+      async function loadIdentities() {
+        try {
+          const data = await (await fetch("/api/identities")).json();
+          identities = data.identities || [];
+          selectedIdentity = identities.find((i) => i.id === selectedIdentity?.id) ?? identities[0] ?? null;
+          relaysShown = selectedIdentity?.relays || [];
+          renderIdentities();
+          renderActions();
+        } catch {
+          /* the form still saves without a chooser */
+        }
+      }
+
+      async function loadAbout() {
+        try {
+          const h = await (await fetch("/api/health")).json();
+          const banner = document.getElementById("amy-missing");
+          if (h.amy?.present === false) {
+            banner.hidden = false;
+            document.getElementById("amy-missing-detail").textContent = h.amy.location;
+          } else {
+            banner.hidden = true;
+          }
+          const from =
+            h.amy.source === "path"
+              ? "amy you installed yourself"
+              : h.amy.source === "env"
+                ? "amy from AMY_ROOT"
+                : "the copy shipped with the app";
+          document.getElementById("about").textContent =
+            `amy ${h.amy.version} — ${from} · data in ${h.dataDir}`;
+        } catch {
+          /* the footer is a courtesy */
+        }
+      }
+
+      async function loadDrafts() {
+        const { drafts } = await (await fetch("/api/drafts")).json();
+        const body = document.getElementById("drafts");
+        body.innerHTML = "";
+        for (const d of drafts) {
+          const ctx = d.fields.context || {};
+          const included = Object.entries(d.fields.events || {})
+            .filter(([, state]) => state.enabled)
+            .map(([id]) => id);
+          const tr = el("tr");
+          tr.appendChild(el("td", {}, episodeLabel(ctx.itemGuid)));
+          tr.appendChild(el("td", { className: "hint" }, included.join(" + ") || "—"));
+          tr.appendChild(el("td", { className: "hint" }, new Date(d.updated_at).toLocaleString()));
+          const actions = el("td", { className: "row-actions" });
+          const open = el("button", { type: "button", className: "ghost", textContent: "Open" });
+          open.addEventListener("click", () => {
+            currentId = d.id;
+            bundle = { context: d.fields.context || {}, events: d.fields.events || {} };
+            selectDraftsIdentity(d);
+            renderContext();
+            renderEvents();
+            fetchPreview();
+            showStatus(`Editing draft <code>${d.id}</code> — that id is local to this app; the event id appears once you publish.`, true);
+          });
+          actions.appendChild(open);
+          tr.appendChild(actions);
+          body.appendChild(tr);
+        }
+        if (!drafts.length) {
+          const tr = el("tr");
+          tr.appendChild(el("td", { className: "hint", colSpan: 4 }, "No drafts yet."));
+          body.appendChild(tr);
+        }
+      }
+
+      /**
+       * The episode a draft is filed under, named when the feed knows the guid and left as the guid
+       * when it does not (an episode that has left the feed, or one typed by hand). Same rule as the
+       * preview: the name is for the eye, the id is what actually identifies it.
+       */
+      function episodeLabel(guid) {
+        if (!guid) return "(no episode)";
+        const name = feedNames.get(guid);
+        return name ? `${name} (${guid.slice(0, 8)}…)` : guid;
+      }
+
+      /** Settings are published too, and a bare kind number would read as a mistake. */
+      function publishedLabel(kind) {
+        if (kind === 10002) return "relay list (kind 10002)";
+        if (kind === 0) return "profile (kind 0)";
+        return `kind ${kind}`;
+      }
+
+      async function loadPublished() {
+        const body = document.getElementById("published");
+        body.innerHTML = "";
+        // Everything that went out from this machine, newest first. Walking the drafts would be
+        // one request each and would also hide anything that is not a draft — a relay list belongs
+        // to no draft, and the record of what was published has to include it.
+        const { publishes } = await (await fetch("/api/publishes?limit=8")).json();
+        const rows = publishes || [];
+        for (const p of rows) {
+          const tr = el("tr");
+          tr.appendChild(el("td", {}, `${publishedLabel(p.kind)} · ${p.event_id.slice(0, 12)}…`));
+          // Whose event this was, from the row itself — the database outlives a paired key, so
+          // this list can span accounts and must never imply the current one sent it all.
+          tr.appendChild(accountCell(p.npub));
+          tr.appendChild(el("td", { className: "hint" }, `${p.published_to.length} relays${p.rejected_by.length ? `, ${p.rejected_by.length} refused` : ""}`));
+          const links = el("td");
+          if (p.published_to.length) {
+            const a = el("a", { href: `https://primal.net/e/${p.event_id}`, target: "_blank", rel: "noreferrer",
+                                 style: "color:var(--accent)" }, "open");
+            links.appendChild(a);
+          }
+          tr.appendChild(links);
+          body.appendChild(tr);
+        }
+        if (!rows.length) {
+          const tr = el("tr");
+          tr.appendChild(el("td", { className: "hint", colSpan: 4 }, "Nothing published yet."));
+          body.appendChild(tr);
+        }
+      }
+
+      /**
+       * The npub that sent a row, named if it is still paired here. A row from before the account
+       * was recorded says so: filling in a key for it would be inventing one.
+       */
+      function accountCell(npub) {
+        if (!npub) return el("td", { className: "hint" }, "account not recorded");
+        const known = identities.find((i) => i.npub === npub);
+        const cell = el("td", { className: "hint" }, `${shortNpub(npub)}${known ? " · " + known.name : ""}`);
+        // A row from another account is exactly what has to be visible here, so say which.
+        if (selectedIdentity && selectedIdentity.npub !== npub) {
+          cell.title = "published by a different account";
+        }
+        return cell;
+      }
+
+      /**
+       * The relay list editor. Loaded only when the block is opened: a first run should not need a
+       * network round trip to a screen nobody asked for, and the list can be wrong for a while
+       * without anything above it caring.
+       */
+      let relayEntries = null;
+      let relayLoadedAt = null;
+
+      async function loadRelayList(fresh = false) {
+        const state = document.getElementById("relay-state");
+        state.textContent = "reading the list…";
+        try {
+          const q = new URLSearchParams();
+          if (fresh) q.set("fresh", "1");
+          if (selectedIdentity?.id) q.set("identity", selectedIdentity.id);
+          const res = await fetch("/api/relay-list?" + q.toString());
+          const payload = await res.json();
+          if (!res.ok) {
+            relayEntries = [];
+            state.textContent = payload.errors?.[0]?.message ?? "could not read the relay list";
+            renderRelayRows();
+            return;
+          }
+          relayEntries = payload.relays || [];
+          relayLoadedAt = payload.createdAt ? new Date(payload.createdAt * 1000) : null;
+          state.textContent = payload.unknown
+            ? "This account has no relay list yet. Adding one is what tells other clients where to find your posts."
+            : relayLoadedAt
+              ? `From ${selectedIdentity?.name ?? "this account"}'s list, last signed ${relayLoadedAt.toLocaleString()}.`
+              : `From ${selectedIdentity?.name ?? "this account"}'s list.`;
+          renderRelayRows();
+        } catch {
+          relayEntries = [];
+          state.textContent = "could not read the relay list";
+          renderRelayRows();
+        }
+      }
+
+      function renderRelayRows() {
+        const body = document.getElementById("relay-rows");
+        body.innerHTML = "";
+        const entries = relayEntries ?? [];
+        if (!entries.length) {
+          const tr = el("tr");
+          tr.appendChild(el("td", { className: "hint", colSpan: 4 }, "No relays yet. Add one below."));
+          body.appendChild(tr);
+        }
+        entries.forEach((entry, index) => {
+          const tr = el("tr");
+          tr.appendChild(el("td", {}, entry.url));
+          for (const tick of ["write", "read"]) {
+            const cell = el("td");
+            const box = el("input", { type: "checkbox" });
+            box.checked = Boolean(entry[tick]);
+            box.addEventListener("change", () => {
+              entry[tick] = box.checked;
+              renderRelayNote();
+            });
+            cell.appendChild(box);
+            tr.appendChild(cell);
+          }
+          const actions = el("td", { className: "row-actions" });
+          const remove = el("button", { type: "button", className: "ghost", textContent: "Remove" });
+          remove.addEventListener("click", () => {
+            relayEntries.splice(index, 1);
+            renderRelayRows();
+          });
+          actions.appendChild(remove);
+          tr.appendChild(actions);
+          body.appendChild(tr);
+        });
+        renderRelayNote();
+      }
+
+      /** Says what the ticks mean before the click, not after the signer has already answered. */
+      function renderRelayNote() {
+        const note = document.getElementById("relay-note");
+        const entries = relayEntries ?? [];
+        const writes = entries.filter((e) => e.write).length;
+        const save = document.getElementById("relay-save");
+        save.disabled = writes === 0;
+        note.textContent =
+          writes === 0
+            ? "No write relay: nothing you publish would have a home. Tick at least one."
+            : `${writes} write · ${entries.filter((e) => e.read).length} read`;
+      }
+
+      async function saveRelayListNow() {
+        const status = document.getElementById("relay-status");
+        const save = document.getElementById("relay-save");
+        save.disabled = true;
+        status.hidden = false;
+        status.className = "";
+        status.innerHTML = "";
+        status.appendChild(el("p", {}, `Signing and publishing as ${selectedIdentity?.name ?? "this account"}…`));
+        try {
+          const res = await writeFetch("/api/relay-list", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ identity: selectedIdentity?.id, relays: relayEntries, confirm: true }),
+          });
+          const payload = await res.json();
+          status.className = payload.ok ? "ok" : "fail";
+          status.innerHTML = "";
+          if (payload.ok) {
+            status.appendChild(el("strong", {}, "Relay list published."));
+          } else {
+            status.appendChild(el("strong", {}, "Not published."));
+          }
+          const list = el("ul");
+          for (const relay of payload.published_to || []) list.appendChild(el("li", {}, "✅ " + relay));
+          for (const r of payload.rejected_by || []) list.appendChild(el("li", {}, `❌ ${r.relay} — ${r.reason}`));
+          for (const e of payload.errors || []) list.appendChild(el("li", {}, `[${e.where}] ${e.message}`));
+          status.appendChild(list);
+          if (payload.ok) {
+            await loadRelayList(true);
+            await loadPublished();
+          }
+        } catch (err) {
+          status.className = "fail";
+          status.textContent = String(err);
+        } finally {
+          save.disabled = false;
+          renderRelayNote();
+        }
+      }
+
+      function wireRelayEditor() {
+        const advanced = document.getElementById("advanced");
+        advanced.addEventListener("toggle", () => {
+          if (advanced.open && relayEntries === null) loadRelayList(true);
+        });
+        document.getElementById("relay-add").addEventListener("click", () => {
+          const input = document.getElementById("relay-new");
+          const value = input.value.trim();
+          if (!value) return;
+          // Shape is checked by the server; this only refuses an obvious repeat, so the table does
+          // not grow two rows for one relay while the person is still typing.
+          if (!(relayEntries ?? []).some((e) => e.url.toLowerCase().replace(/\/$/, "") === value.toLowerCase().replace(/\/$/, ""))) {
+            relayEntries = [...(relayEntries ?? []), { url: value, read: true, write: true }];
+          }
+          input.value = "";
+          renderRelayRows();
+        });
+        document.getElementById("relay-new").addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            document.getElementById("relay-add").click();
+          }
+        });
+        document.getElementById("relay-save").addEventListener("click", saveRelayListNow);
+      }
+
+      async function loadLanes() {
+        const data = await (await fetch("/api/lanes")).json();
+        // Every lane is listed, even one that cannot publish until a feed is set: hiding it made
+        // merch the landing screen on a fresh install, and the episode lane is the point of the app.
+        lanes = data.lanes || [];
+        const picker = document.getElementById("lane-picker");
+        picker.innerHTML = "";
+        for (const lane of lanes) {          // Title only. The bundle used to be appended here ("Podcast episode — Article +
+          // Note"), which asserted what would be published; the line under the heading already
+          // names the kinds, and with the show attachment off that heading was false.
+          picker.appendChild(el("option", { value: lane.id }, lane.title));
+        }
+        // Rebuilding the list resets a <select> to its first option; the lane on screen has not
+        // changed, so the picker must not claim otherwise.
+        if (laneId) picker.value = laneId;
+        return data;
+      }
+
+      (async () => {
+        const data = await loadLanes();
+        const picker = document.getElementById("lane-picker");
+        picker.value = lanes.some((l) => l.id === data.default) ? data.default : lanes[0]?.id;
+        picker.addEventListener("change", async () => {
+          statusEl.hidden = true;
+          await loadLane(picker.value);
+        });
+        await loadLane(picker.value);
+
+        await loadIdentities();
+
+        renderActions();
+        document.getElementById("pair-btn").addEventListener("click", startPairing);
+
+        document.getElementById("identity-remove").addEventListener("click", async () => {
+          if (!selectedIdentity) return;
+          const who = `“${selectedIdentity.name}” (${shortNpub(selectedIdentity.npub)})`;
+          const go = confirm(
+            `Remove ${who} from Rolling Papers?\n\n` +
+              "This deletes the key this app uses to reach the signer and takes the identity out of the list, so nothing here can sign as it again. Nothing published is touched, and no relay is told.\n\n" +
+              "If it is a signer connection, the app tells the signer to drop it — nothing is left to remove on that side. If the account holds its own key on this machine, that key stays where it is.",
+          );
+          if (!go) return;
+          // The pause before anything happens was half the complaint, so say what is happening.
+          const removeBtn = document.getElementById("identity-remove");
+          const label = removeBtn.textContent;
+          removeBtn.disabled = true;
+          removeBtn.textContent = "Removing…";
+          let res;
+          try {
+            res = await writeFetch(`/api/identities/${encodeURIComponent(selectedIdentity.id)}`, { method: "DELETE" });
+          } finally {
+            removeBtn.disabled = false;
+            removeBtn.textContent = label;
+          }
+          if (!res.ok) {
+            showStatus("Could not remove that identity: " + (await res.text()).slice(0, 120), false);
+            return;
+          }
+          const payload = await res.json();
+          selectedIdentity = null;
+          await loadIdentities();
+          await loadSetup();
+          // Three outcomes, and each one owes a different sentence. `keyDeleted` means the signer
+          // was told (amy logged the bunker account off), so pointing the person at their signer
+          // would send them to do a job that is already done.
+          showStatus(
+            payload.keyDeleted
+              ? `Removed ${who}, deleted this app's key for it, and told the signer to drop the connection. Nothing can sign as that identity now.`
+              : payload.note
+                ? `Removed ${who} from this app. ${payload.note}.`
+                : `Removed ${who} from this app. Nothing here can sign as that identity now.`,
+            true,
+          );
+        });
+
+        document.getElementById("setup-name")?.addEventListener("change", saveName);
+
+        document.getElementById("setup-feed-skip")?.addEventListener("click", async () => {
+          await saveName();
+          const res = await writeFetch("/api/setup/feed", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ skip: true }),
+          });
+          if (res.ok) {
+            await loadLanes();
+            await loadSetup();
+            feedReady = false;
+            syncEpisodeBlock();
+          }
+        });
+
+        document.getElementById("setup-feed-resume")?.addEventListener("click", async () => {
+          const res = await writeFetch("/api/setup/feed", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ skip: false }),
+          });
+          if (res.ok) {
+            await loadSetup();
+            document.getElementById("setup-feed")?.focus();
+          }
+        });
+
+        document.getElementById("setup-feed-check")?.addEventListener("click", async () => {
+          const input = document.getElementById("setup-feed").value.trim();
+          const out = document.getElementById("setup-feed-result");
+          out.textContent = "looking…";
+          await saveName();
+          const res = await writeFetch("/api/setup/resolve", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ input }),
+          });
+          const payload = await res.json();
+          if (!res.ok) {
+            out.textContent = payload.errors?.[0]?.message ?? "could not find a feed there";
+            return;
+          }
+          const how = { feed: "a feed URL", website: "its website", apple: "an Apple link", guess: "a likely path", pagediscovery: "a page" }[payload.via] ?? "that";
+          out.textContent = `✓ ${payload.show.title} — ${payload.show.episodes} episodes (found from ${how})`;
+          await afterFeedChosen();
+        });
+
+        document.getElementById("setup-search-toggle")?.addEventListener("click", () => {
+          const box = document.getElementById("setup-search-box");
+          box.hidden = !box.hidden;
+          document.getElementById("setup-search-term")?.focus();
+        });
+
+        const doSearch = async () => {
+          const term = document.getElementById("setup-search-term").value.trim();
+          const results = document.getElementById("setup-search-results");
+          if (term.length < 3) {
+            results.textContent = "Three characters at least.";
+            return;
+          }
+          results.textContent = "searching Apple's directory…";
+          const res = await writeFetch("/api/setup/search", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ term }),
+          });
+          const payload = await res.json();
+          if (!res.ok) {
+            results.textContent = payload.errors?.[0]?.message ?? "search failed";
+            return;
+          }
+          results.innerHTML = "";
+          if (!payload.hits.length) {
+            results.textContent = "Nothing found. Paste the feed URL from your host instead.";
+            return;
+          }
+          for (const hit of payload.hits) {
+            const row = el("div", { style: "display:flex; gap:0.6rem; align-items:center; margin-top:0.5rem" });
+            const pick = el("button", { type: "button", className: "ghost", textContent: "Use this" });
+            pick.addEventListener("click", async () => {
+              document.getElementById("setup-feed").value = hit.feedUrl;
+              await saveName();
+              const chosen = await writeFetch("/api/setup/feed", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ url: hit.feedUrl }),
+              });
+              const got = await chosen.json();
+              document.getElementById("setup-feed-result").textContent = chosen.ok
+                ? `✓ ${got.show.title} — ${got.show.episodes} episodes`
+                : (got.errors?.[0]?.message ?? "could not read that feed");
+              if (chosen.ok) {
+                results.innerHTML = "";
+                await afterFeedChosen();
+              }
+            });
+            row.append(pick, el("span", {}, `${hit.title} — ${hit.author}${hit.episodes ? ` (${hit.episodes} episodes)` : ""}`));
+            results.appendChild(row);
+          }
+        };
+          document.getElementById("setup-search-go")?.addEventListener("click", doSearch);
+        document.getElementById("setup-search-term")?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); doSearch(); }
+        });
+
+        document.getElementById("setup-pair")?.addEventListener("click", startPairing);
+        document.getElementById("pair-cancel").addEventListener("click", async () => {
+          await writeFetch("/api/pair", { method: "DELETE" });
+          if (pairTimer) { clearInterval(pairTimer); pairTimer = null; }
+          document.getElementById("pair-panel").hidden = true;
+        });
+        await loadSetup();
+        await loadAbout();
+        await loadDrafts();
+        await loadPublished();
+        // Wired once, at start: the block is closed, and opening it is what asks for the list.
+        wireRelayEditor();
+
+        // ?pair=1 starts a new pairing; otherwise reopen a live one if there is one, so a
+        // reload doesn't lose the QR someone is about to scan.
+        if (new URLSearchParams(location.search).get("pair") === "1") {
+          void startPairing();
+        } else {
+          const live = await (await fetch("/api/pair")).json();
+          if (live.status === "waiting") {
+            document.getElementById("pair-panel").hidden = false;
+            pairTimer = setInterval(pollPairing, 2000);
+            pollPairing();
+          }
+        }
+
+        // ?draft=<id> opens a saved bundle, including its previews.
+        const requested = new URLSearchParams(location.search).get("draft");
+        if (requested) {
+          const res = await fetch("/api/drafts/" + requested);
+          if (res.ok) {
+            const { draft } = await res.json();
+            const picker2 = document.getElementById("lane-picker");
+            picker2.value = draft.lane;
+            await loadLane(draft.lane, { skipPreview: true });
+            currentId = draft.id;
+            bundle = { context: draft.fields.context || {}, events: draft.fields.events || {} };
+            selectDraftsIdentity(draft);
+            renderContext();
+            renderEvents();
+            fetchPreview();
+          }
+        }
+      })();
+    </script>
+  </body>
+</html>
