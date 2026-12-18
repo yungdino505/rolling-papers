@@ -17,6 +17,19 @@ if ! command -v bun >/dev/null 2>&1; then
 fi
 
 if ! bun test tests/privacy.test.ts >/tmp/pre-commit-privacy.log 2>&1; then
+  # Two different refusals arrive here with the same exit code, and they need different fixes: a tracked
+  # file that carries a blocked word, and a clone with no list to check against. The second is what a
+  # fresh worktree looks like, because the hashes are gitignored. Saying "a tracked file carries a
+  # blocked word" and printing nothing is a refusal that sends the reader looking for the wrong thing.
+  if grep -q 'privacy scan: 0 hashes loaded' /tmp/pre-commit-privacy.log 2>/dev/null; then
+    echo "" >&2
+    echo "pre-commit: refused. Nothing was scanned, so nothing was cleared." >&2
+    echo "" >&2
+    echo "scripts/banned-terms.txt is a stub and scripts/release-terms.local.txt is absent, which is" >&2
+    echo "what a fresh worktree looks like. Copy the local list in, then commit again." >&2
+    echo "" >&2
+    exit 1
+  fi
   echo "" >&2
   echo "pre-commit: refused. A tracked file carries a blocked word." >&2
   echo "" >&2
