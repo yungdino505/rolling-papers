@@ -63,7 +63,8 @@ The list covers names of people and of working agents, and it is enforced on thr
 tracked file, the archive when one is built, and **every commit message and git identity in a push**.
 Commit messages are read by `scripts/message-scan.ts` from the pre-push hook, never by eye alone. The
 git identity is additionally pinned: only the identities this repo publishes under are accepted, so a
-name that is not on the list yet is still refused.
+name that is not on the list yet is still refused. A rebase keeps the identity a commit was written
+under, so one rebased from another machine is refused until that identity is added to the pinned set.
 
 ## Deliberately not here
 

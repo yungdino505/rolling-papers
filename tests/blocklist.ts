@@ -48,6 +48,9 @@ export function spellings(word: string): string[] {
  * A count is not a confirmation oracle — it says nothing about which words are in the list — so unlike
  * the hashes it can be tracked. It turns "did anything load" into "did everything load": a clone
  * seeded from an older copy passes every check while missing whatever was added since.
+ *
+ * It is a floor, not an exact size: a clone with more entries passes, because people add words
+ * locally. So it can only ever catch a list that is too short, never one that is too long.
  */
 export function expectedEntries(root: string = ROOT): number | null {
   const tracked = join(root, "scripts", "banned-terms.txt");

@@ -33,6 +33,13 @@ const WORD = /[a-z][a-z'’-]{2,}/gi;
  *
  * Pinned rather than hashed because the failure this closes is an agent's name in `user.name`, which
  * no list will contain on the day it is added. A new identity here is a one-line change to this list.
+ *
+ * Both fields are checked against it, separately: `%an`/`%ae` and `%cn`/`%ce`. They differ more often
+ * than people expect, because a rebase, a cherry-pick or `git am` re-commits with the original author
+ * and the local committer. So a commit made on another machine under another `user.name` is refused
+ * after being rebased here even when its message is clean, and it should be: the identity travelled
+ * with the commit. The fix is to add that identity to this set, not `--reset-author`, which would put
+ * the wrong name on the commit rather than the right one on the list.
  */
 const PUBLISHED_IDENTITIES = new Set([
   "Rolling Papers <rolling-papers@users.noreply.github.com>",
@@ -54,6 +61,9 @@ if (banned.size === 0) {
   process.exit(2);
 }
 const expected = expectedEntries();
+// A floor, not an exact match: a clone with more entries passes, which is right for a list people add
+// to locally. The count can therefore only catch a list that is too short, and it knows nothing about
+// whether anyone else has run the seeding step.
 if (expected !== null && banned.size < expected) {
   console.error(
     `message scan: ${banned.size} of the ${expected} hashes the tracked stub declares are loaded, so ` +
