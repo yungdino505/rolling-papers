@@ -17,6 +17,11 @@ Rolling Papers — Windows x64
 2. Run `rolling-papers.exe`. It opens http://127.0.0.1:8787 in your browser. Set
    ROLLING_PAPERS_NO_BROWSER=1 to stop that.
 
+   Windows will warn you about the publisher the first time. The exe carries no code signature, so
+   SmartScreen calls the publisher unknown: choose "More info", then "Run anyway". Signing needs a
+   certificate and there isn't one yet, so that warning is expected, not a sign that the file is
+   wrong. The hash in step 1 is the check that tells you whether it is the build it claims to be.
+
 3. Pair a signer: click "Pair a signer" and scan the QR with any NIP-46 signer (Amber, Clave,
    nsec.app). The key stays in the signer; this program only ever asks it to sign.
 

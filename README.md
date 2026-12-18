@@ -86,6 +86,12 @@ tar -xf rolling-papers-1.0.6-windows-x64.tar.gz -C rolling-papers
 `tar -C` needs the folder to exist, so the `mkdir` line is not decoration: without it the unpack
 fails with `rolling-papers: Cannot open: No such file or directory`.
 
+The first run on Windows will warn you about the publisher. `rolling-papers.exe` carries no code
+signature, so SmartScreen calls the publisher unknown: choose **More info**, then **Run anyway**.
+Signing needs a certificate and there isn't one yet, so that warning is expected rather than a sign
+that the download is wrong. The checksum paragraph below is the check that does tell you whether the
+file is the one that was built.
+
 A downloader cannot check a compiled binary against the source they can read, so the pair is published
 with a checksum file: compare it before you run anything. It is the same number the build printed.
 
