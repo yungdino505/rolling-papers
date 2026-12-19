@@ -83,6 +83,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     status=1
     continue
   fi
+
+  # Prose is the one thing this hook cannot check and the one thing that has actually gone wrong:
+  # a sentence the owner wrote, landed as a sentence he did not, with nothing looking edited. The
+  # script below never fails a push. It says the moment has arrived, while stopping is still free.
+  bun "$root/scripts/prose-check.ts" "$range" || true
 done
 
 exit "$status"

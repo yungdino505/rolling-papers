@@ -51,6 +51,29 @@ A commit message is published the moment it lands and survives every later rewri
   checked, what is still unproven.
 - **Art lands once per release, in one commit.** Passes stay local.
 
+## Prose, and the owner's wording
+
+`README.md`, `docs/*.md` and `packaging/*.txt` are the places a reader meets this project in words
+instead of code, and they are the only files here that a test cannot judge.
+
+When the wording in them came from the project's owner, **his text is the source.** Keep it, and
+before anything lands, diff what you are about to commit against what he wrote. Two failures this
+exists for, both of which happened:
+
+- His paragraph replaced an older one, and the older one's opening clause came along with it. Nothing
+  looked edited; the result simply carried an opinion he did not hold.
+- A sentence he wrote was due to land an hour after a change elsewhere in the same file made it
+  false. The right move was to say which half could no longer ship, not to improve it quietly.
+
+Report every change that is not mechanical. A wrapped line, an indent or a list marker is mechanical.
+A swapped word, a moved clause, an added hedge, a cut sentence or a strengthened claim is not. When
+none were made, the commit body says **"your wording, unchanged"**, because that sentence is the
+receipt and it is what a reviewer of a prose commit is reading for.
+
+`scripts/hooks/pre-push` prints the prose files in a push and never refuses it. `scripts/prose-check.ts`
+holds the list. The rule in full, with the signals that mean the wording matters, is the workspace
+guide `GUIDES/WORDING_FIDELITY.md` (private workspace, not this repository).
+
 ## The blocklist
 
 Two files, and only one of them is tracked. `scripts/banned-terms.txt` is a stub that declares how many
