@@ -304,6 +304,39 @@ describe("the first-run panel", () => {
     expect(html).toMatch(/id="pair-offer"[^>]*hidden/);
   });
 
+  // The QR is a PNG from an endpoint that can wait on a cold amy call, so unhiding the offer when
+  // the offer arrives paints an empty white square before the image exists. The panel waits for
+  // the image instead.
+  test("the pairing offer stays hidden until its QR image has loaded", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    const waiting = html.slice(html.indexOf('if (state.status === "waiting")'));
+    const branch = waiting.slice(0, waiting.indexOf("if (pairTimer)"));
+    expect(branch).toContain("qr.dataset.uri !== state.uri");
+    expect(branch).not.toMatch(/pair-offer"\)\.hidden\s*=\s*false/);
+    const load = html.indexOf("img.onload");
+    const fail = html.indexOf("img.onerror");
+    const src = html.indexOf("img.src =");
+    expect(load).toBeGreaterThan(-1);
+    expect(fail).toBeGreaterThan(load);
+    expect(src).toBeGreaterThan(fail);
+    expect(html).toMatch(/img\.onload\s*=\s*\(\)\s*=>\s*\{[\s\S]{0,200}?pair-offer"\)\.hidden\s*=\s*false/);
+  });
+
+  test("a failed QR image shows a plain line with a retry and no white box", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toMatch(/img\.onerror\s*=/);
+    expect(html).toMatch(/background\s*=\s*"?transparent/);
+    expect(html).toContain("Try again");
+  });
+
+  test("an offer that goes away clears what was drawn", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    const paired = html.slice(html.indexOf('state.status === "paired"'));
+    expect(paired.slice(0, 2000)).toContain("delete qr.dataset.uri");
+    const failed = html.slice(html.indexOf('state.status === "failed"'));
+    expect(failed.slice(0, 500)).toContain("delete qr.dataset.uri");
+  });
+
   test("the post-pairing line names the key and points at the bar at the top", async () => {
     const html = await (await fetch(`${base}/`)).text();
     expect(html).toContain("Paired “");

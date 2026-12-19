@@ -1371,6 +1371,48 @@
         pairTimer = setInterval(pollPairing, 2000);
       }
 
+      /**
+       * Draw the pairing code. The panel is unhidden only once the image has loaded: the PNG comes
+       * from an endpoint that can wait on a cold amy call, and unhiding before it arrives paints an
+       * empty white box beside the scan line. A failed image is a plain line with a retry, not an
+       * empty box.
+       */
+      function drawPairQr(qr, uri) {
+        qr.dataset.uri = uri;
+        qr.innerHTML = "";
+        qr.style.background = "#fff";
+        qr.style.padding = "8px";
+        qr.style.borderRadius = "4px";
+        qr.style.lineHeight = "0";
+        const img = document.createElement("img");
+        img.alt = "pairing QR";
+        img.width = 240;
+        img.height = 240;
+        img.onload = () => {
+          document.getElementById("pair-offer").hidden = false;
+        };
+        img.onerror = () => {
+          qr.innerHTML = "";
+          qr.style.background = "transparent";
+          qr.style.padding = "0";
+          qr.style.lineHeight = "normal";
+          const line = document.createElement("p");
+          line.className = "hint";
+          line.style.margin = "0";
+          line.textContent = "The pairing code could not be drawn. ";
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.className = "ghost";
+          retry.textContent = "Try again";
+          retry.addEventListener("click", () => drawPairQr(qr, uri));
+          line.appendChild(retry);
+          qr.appendChild(line);
+          document.getElementById("pair-offer").hidden = false;
+        };
+        qr.appendChild(img);
+        img.src = `/api/pair/qr?t=${Date.now()}`;
+      }
+
       async function pollPairing() {
         const state = await (await fetch("/api/pair")).json();
         const status = document.getElementById("pair-status");
@@ -1383,15 +1425,16 @@
           if (!state.uri) {
             status.textContent = "asking amy for an offer…";
             document.getElementById("pair-offer").hidden = true;
+            qr.innerHTML = "";
+            delete qr.dataset.uri;
             return;
           }
           status.textContent = "waiting for your signer to answer — scan the code, then approve.";
-          document.getElementById("pair-offer").hidden = false;
           // Keyed on the offer itself, not on a flag set once: a second attempt is a different
-          // offer, and the code has to be drawn again for it.
+          // offer, and the code has to be drawn again for it. The panel is unhidden by the image's
+          // load handler, never here.
           if (qr.dataset.uri !== state.uri) {
-            qr.innerHTML = `<img alt="pairing QR" width="240" height="240" src="/api/pair/qr?t=${Date.now()}">`;
-            qr.dataset.uri = state.uri;
+            drawPairQr(qr, state.uri);
           }
           return;
         }
@@ -1400,6 +1443,7 @@
         if (state.status === "paired") {
           status.textContent = `paired as ${state.npub ?? "your account"}`;
           qr.innerHTML = "";
+          delete qr.dataset.uri;
           await loadIdentities();
           await loadSetup();
           await loadAbout();
@@ -1426,6 +1470,7 @@
         } else if (state.status === "failed") {
           status.textContent = state.error || "pairing failed";
           qr.innerHTML = "";
+          delete qr.dataset.uri;
           document.getElementById("pair-offer").hidden = true;
         }
       }
@@ -2049,6 +2094,8 @@
           document.getElementById("pair-panel").hidden = true;
           document.getElementById("pair-offer").hidden = true;
           document.getElementById("pair-role-step").hidden = true;
+          document.getElementById("pair-qr").innerHTML = "";
+          delete document.getElementById("pair-qr").dataset.uri;
         });
         await loadSetup();
         await loadAbout();
