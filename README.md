@@ -1,14 +1,17 @@
 # Rolling Papers
 
-Publish your own podcast episodes, articles and shop items to Nostr — from one small local
-app, with a signer that holds the key instead of this program.
+Draft and publish podcast notes, articles and shop items to Nostr from a small app on your local
+machine. Nothing in it holds a key: each publish is approved by the signer you already use. A show is
+not required, and no-casters are supported.
 
-It is an **outbox**, not a feed client. Drafts live in one SQLite file; signed events are build
-artifacts; publishing is a decision you make, not something the app does at you.
+It is an **outbox**, not a feed client. Drafts live in one SQLite file, and signed events are build
+artifacts.
 
-Clients differ in what they show, and none of them are doing anything wrong: some read only the text,
-some draw a card from a link, some file a note under an episode. The defaults here are picked so a post
-survives all of them, because how a client shows one is not ours to decide.
+Nostr clients differ in what they show, and none of them are doing anything wrong: some read only the
+text, some draw a card from a link, some file a note under a podcast episode. This app presents an
+editorial workflow that survives all of them, because how a client shows a post is not ours to decide.
+Two defaults do that work: the note's body carries the episode's own page, and its `i` tag carries
+NIP-73's optional link hint.
 
 ```
 browser (plain HTML, no build step)
@@ -21,9 +24,9 @@ browser (plain HTML, no build step)
 
 - **Episode bundles** — a long-form article (NIP-23, kind 30023) and a note (kind 1), each with
   its own text, both carrying NIP-73 `i` tags so a client can file them under your podcast and
-  episode. Either can be left out; the note can link the article.
+  episode. Either can be left out, and a note can even link the article.
 - **A note that still makes sense off the podcast** — podcast clients match the `i` tags and file
-  the note under the episode; most other clients read nothing but the text. So the note also puts
+  the note under the episode; most other clients only display the text. So the note also puts
   the episode's own page in its body by default, which is what a timeline client turns into a
   preview card, and the `i` tag carries NIP-73's optional link hint. Both are one switch —
   "presents as a comment on the episode" — because the link is text and everyone sees it,
@@ -33,8 +36,9 @@ browser (plain HTML, no build step)
   upload), and picking an episode fills in its artwork from the feed. It goes in the note's body, so
   it draws even in a client that will not preview the page — the comments under an episode, for one.
   Clear the field for a note meant as a reply.
-- **The note reads as prose** — the tags that file it under your show and episode travel in the
-  event, not as `#words` stamped into the text. What you wrote is what the reader reads.
+- **The note remains as prose** — the tags that file it under your show and episode travel in the
+  event, not as `#words` stamped into the text. What you wrote is what the reader sees, and it is
+  kinder on the eyes.
 - **Shop items** — NIP-99 classified listings (kind 30402) with price, currency, images and
   categories, plus an optional announcement note for an episode's comment thread.
 - **Per-relay truth** — a publish reports which relays accepted and which refused, by name and
@@ -47,7 +51,7 @@ browser (plain HTML, no build step)
 - **Relays from the key** — targets are the publishing npub's own NIP-65 write relays, not a
   list baked into the app. Where those are is a different question from where a reader looks: a client
   reads from its own set and yours, so a relay you did not publish to cannot serve the post.
-- **A credit line you can leave off** — one switch, "made with Rolling Papers", adds a `client` tag
+- **An attribution line that is off by default** — a toggle, "made with Rolling Papers", adds a `client` tag
   naming the app. Only a client that reads NIP-89 draws it, it is off by default, and it is your key's
   own word about the tool it used rather than proof the app wrote the event. Nothing already published
   changes.
