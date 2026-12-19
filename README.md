@@ -7,6 +7,10 @@ not required, and no-casters are supported.
 It is an **outbox**, not a feed client. Drafts live in one SQLite file, and signed events are build
 artifacts.
 
+The post office is next to the workshop: this runs on the machine where you assemble the work, and
+the counter is built into it. You wrap what you made and ship it, with no account and no upload in
+the way.
+
 Nostr clients differ in what they show: some read only the text, some draw a card from a link,
 some file a note under a podcast episode. This app presents an editorial workflow that survives all
 of them, because how a client shows a post is not ours to decide.
