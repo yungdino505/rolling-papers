@@ -7,9 +7,9 @@ not required, and no-casters are supported.
 It is an **outbox**, not a feed client. Drafts live in one SQLite file, and signed events are build
 artifacts.
 
-Nostr clients differ in what they show, and none of them are doing anything wrong: some read only the
-text, some draw a card from a link, some file a note under a podcast episode. This app presents an
-editorial workflow that survives all of them, because how a client shows a post is not ours to decide.
+Nostr clients differ in what they show: some read only the text, some draw a card from a link,
+some file a note under a podcast episode. This app presents an editorial workflow that survives all
+of them, because how a client shows a post is not ours to decide.
 Two defaults do that work: the note's body carries the episode's own page, and its `i` tag carries
 NIP-73's optional link hint.
 
@@ -60,10 +60,10 @@ browser (plain HTML, no build step)
 
 ## Requirements
 
-**An Intel Core CPU from 2013 or later (Haswell), or any AMD Ryzen.** One exception, and it catches
-people: **Pentium- and Celeron-branded Intel chips never have what amy needs, however recent they
-are.** The requirement is AVX2. amy's bundled secp256k1 is built for it, and on a chip without it
-that library traps with `SIGILL` in `secp256k1_selftest_sha256` before it signs anything.
+**An Intel Core CPU from 2013 or later (Haswell), or any AMD Ryzen.** One exception: **Pentium- and
+Celeron-branded Intel chips never have what amy needs, however recent they are.** The requirement is
+AVX2. amy's bundled secp256k1 is built for it, and on a chip without it that library traps with
+`SIGILL` in `secp256k1_selftest_sha256` before it signs anything.
 
 This is amy's requirement, not the app's. The app starts and drafts save on such a machine; what
 cannot happen is anything that signs, and pairing gets there first. If the app tells you the CPU
@@ -116,7 +116,7 @@ file is the one that was built.
 A downloader cannot check a compiled binary against the source they can read, so the pair is published
 with a checksum file: compare it before you run anything. It is the same number the build printed.
 
-It opens `http://127.0.0.1:8787` itself on Windows and macOS. On Linux it makes one attempt with
+It opens `http://127.0.0.1:8787` itself on Windows. On Linux it makes one attempt with
 `xdg-open` and says nothing if that fails, so on a headless machine set `ROLLING_PAPERS_NO_BROWSER=1`
 and use the address. `AMY_ROOT`, `ROLLING_PAPERS_DATA_DIR`, `ROLLING_PAPERS_DB`,
 `ROLLING_PAPERS_FEED_URL`, `ROLLING_PAPERS_RELAYS` override amy's location, the data folder or
