@@ -58,6 +58,39 @@ browser (plain HTML, no build step)
 - **A signer, not a key** — pairing is a QR scan into any NIP-46 signer (Amber, Clave, nsec.app). Nothing signs unless you
   approve it, and the key never touches this machine.
 
+## Privacy
+
+The interface is served on `127.0.0.1:8787` and drafts live in one local SQLite file, so nothing you
+write reaches anyone until you publish it. This is what the app tells the network, in the order it
+tells it.
+
+1. **Your feed.** With a show set up, the app fetches its RSS feed as the setup panel loads, so the
+   host of that feed is the first to see your address. Skip the show and this never happens.
+2. **Show lookup.** Searching for a show queries `itunes.apple.com`. Pasting a URL fetches that page
+   and follows its redirects.
+3. **Your signer.** Pairing hands the app a connect string that names a relay, and the signing requests
+   travel through it. That relay sees the connection, and its operator can log it like any other.
+4. **Your relay list.** Before publishing, the app looks up the key's own NIP-65 list (kind 10002) so
+   it knows where to send. That's a relay connection too.
+5. **The publish itself.** Each relay on that list opens a connection from your machine and sees the
+   address it came from. An operator can log it and you can't audit their logs, so treat each one as
+   having your address.
+6. **Images stay links.** A note or article carries the picture's URL. The app never uploads it and
+   never fetches it, so the host serving the picture sees your readers, not you.
+
+If you'd rather not hand your address to all of those, the order matters more than the settings:
+
+1. Start the VPN before the app, not before pressing publish. Step 1 happens on the first panel you
+   open, minutes before you post.
+2. Pair from that network, since the grant is made over the connection in step 3.
+3. Do the whole session from one network. A post from home and a post from a VPN are two addresses
+   tied to one key.
+4. Two keys on one machine publish from one address. If two of your keys shouldn't be linkable to each
+   other, they need different networks, not different presses.
+
+A VPN changes the address a relay sees when you connect. It doesn't stop a relay from tying two keys
+that published from the same exit in the same hour.
+
 ## Requirements
 
 **An Intel Core CPU from 2013 or later (Haswell), or any AMD Ryzen.** One exception: **Pentium- and
