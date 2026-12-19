@@ -400,6 +400,101 @@ describe("the first-run panel", () => {
   });
 });
 
+describe("the event cards on the page", () => {
+  test("start collapsed, keep the head visible, and remember open state in a Set", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toContain("const openCards = new Set();");
+    const render = html.slice(html.indexOf("function renderEvents"), html.indexOf("function syncEpisodeBlock"));
+    expect(render).toContain("const opened = openCards.has(spec.id);");
+    expect(render).toContain("body.hidden = !opened;");
+    // The include box, label and kind stay in the head.
+    expect(render).toMatch(
+      /head\.append\(include, headLabel, el\("span", \{ className: "kind" \}, "kind " \+ spec\.kind\)\);/,
+    );
+    // Clicking the head toggles; the checkbox and its label do not double as a fold click.
+    expect(render).toMatch(/head\.addEventListener\("click", \(event\) => \{[\s\S]{0,300}?toggleCard\(\);/);
+    expect(render).toContain('if (event.target.closest("input, label")) return;');
+    expect(render).toContain("if (openCards.has(spec.id)) openCards.delete(spec.id);");
+    expect(render).toContain("else openCards.add(spec.id);");
+    // Everything the card used to show lives inside the collapsible body: a hidden field is the risk.
+    expect(render).toContain('body.appendChild(el("p", { className: "event-desc" }, spec.description));');
+    expect(render).toContain("body.appendChild(switches);");
+    expect(render).toContain("body.appendChild(wrap);");
+    expect(render).toContain("body.appendChild(preview);");
+    expect(render).not.toContain("card.appendChild(switches)");
+    expect(render).not.toContain("card.appendChild(preview)");
+    expect(render).not.toContain("card.appendChild(wrap)");
+    // A fresh lane starts collapsed.
+    const fresh = html.slice(html.indexOf("async function loadLane"), html.indexOf("async function feedFromServer"));
+    expect(fresh).toContain("openCards.clear();");
+  });
+
+  test("enabling a card that is off expands it, and no default value changes", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    const render = html.slice(html.indexOf("function renderEvents"), html.indexOf("function syncEpisodeBlock"));
+    const change = render.slice(
+      render.indexOf('include.addEventListener("change"'),
+      render.indexOf("const headLabel"),
+    );
+    expect(change).toContain("state.enabled = include.checked;");
+    expect(change).toMatch(/if \(state\.enabled\) openCards\.add\(spec\.id\);/);
+    // This pass changes what is shown, never what is sent.
+    expect(html).toContain("enabled: spec.defaultOn,");
+    expect(html).toContain("attach: spec.attachDefault,");
+    expect(html).toContain("reference: spec.reference?.defaultOn ?? false,");
+    expect(html).toContain("toggles: Object.fromEntries((spec.toggles ?? []).map((t) => [t.id, t.defaultOn])),");
+  });
+
+  test("the collapsed head names every switch that is on", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    const render = html.slice(html.indexOf("function renderEvents"), html.indexOf("function syncEpisodeBlock"));
+    const summary = render.slice(render.indexOf("const onSwitches"), render.indexOf("const toggleCard"));
+    expect(summary).toContain('spec.tags.some((t) => t.episode) && state.attach');
+    expect(summary).toContain('onSwitches.push("attached to the show")');
+    expect(summary).toContain("onSwitches.push(toggleSpec.label)");
+    expect(summary).toContain("onSwitches.push(spec.reference.label)");
+    expect(summary).toContain('head.appendChild(el("span", { className: "event-summary" }');
+  });
+
+  test("a switch that changes redraws the head so the summary cannot go stale", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    const render = html.slice(html.indexOf("function renderEvents"), html.indexOf("function syncEpisodeBlock"));
+    const toggle = render.slice(render.indexOf("for (const toggleSpec of spec.toggles"), render.indexOf("if (spec.reference) {"));
+    expect(toggle).toMatch(
+      /state\.toggles\[toggleSpec\.id\] = input\.checked;[\s\S]{0,120}?renderEvents\(\);[\s\S]{0,80}?renderPreviewSoon\(\);/,
+    );
+    const reference = render.slice(render.indexOf("if (spec.reference) {"), render.indexOf("body.appendChild(switches);"));
+    expect(reference).toMatch(
+      /state\.reference = ref\.checked;[\s\S]{0,120}?renderEvents\(\);[\s\S]{0,80}?renderPreviewSoon\(\);/,
+    );
+  });
+
+  test("the credit line sits below the Published table, at the foot of the page", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    const published = html.indexOf('<tbody id="published"></tbody>');
+    const made = html.indexOf('id="made-with-row"');
+    const advanced = html.indexOf('id="advanced"');
+    expect(published).toBeGreaterThan(-1);
+    expect(made).toBeGreaterThan(published);
+    expect(made).toBeLessThan(advanced);
+    // Its comment travels with it, and the button itself is untouched.
+    const comment = html.indexOf("The only switch that is about the app rather than about the post.");
+    expect(comment).toBeGreaterThan(published);
+    expect(comment).toBeLessThan(made);
+    expect(html).toContain('id="made-with"');
+    expect(html).toContain('aria-pressed="false"');
+  });
+
+  test("a held retry pairing fetch leaves no empty 240px slot", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    const block = html.slice(html.indexOf("function drawPairQr"), html.indexOf("async function pollPairing"));
+    const load = block.indexOf("img.onload");
+    expect(block.slice(0, load)).toContain("img.hidden = true;");
+    const onload = block.slice(load, block.indexOf("img.onerror"));
+    expect(onload).toContain("img.hidden = false;");
+  });
+});
+
 describe("the feed answer round-trips", () => {
   test("skipping it is saved, and taking it back puts the question back", async () => {
     const skipped = await write({ skip: true }, "/api/setup/feed");

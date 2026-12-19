@@ -81,9 +81,11 @@
                letter-spacing: 0.1em; color: var(--muted); }
       .event-card { border: 1px solid var(--rule); border-radius: var(--radius); padding: 0.9rem 1rem 1.1rem;
                     margin: 1rem 0 0; background: var(--panel); }
-      .event-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+      .event-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; cursor: pointer; }
       .event-head input[type="checkbox"] { width: auto; margin: 0; }
       .event-head .kind { font-family: var(--font-label); font-size: 0.72rem; color: var(--muted); letter-spacing: 0.08em; }
+      .event-head .event-caret { margin-left: auto; font-size: 0.72rem; color: var(--muted); }
+      .event-head .event-summary { flex-basis: 100%; font-size: 0.78rem; color: var(--muted); }
       .event-desc { color: var(--muted); font-size: 0.85rem; margin: 0.25rem 0 0; }
       .switches { display: flex; gap: 1.25rem; flex-wrap: wrap; margin-top: 0.7rem; }
 
@@ -398,6 +400,12 @@
 
       <p class="meta" id="about"></p>
 
+      <h2>Published</h2>
+      <table>
+        <thead><tr><th>Event</th><th>Account</th><th>Relays</th><th></th></tr></thead>
+        <tbody id="published"></tbody>
+      </table>
+
       <!-- The only switch that is about the app rather than about the post. A credit line, so it
            sits here rather than in an event card: it applies to everything published from now on,
            not to this note. -->
@@ -405,12 +413,6 @@
         <button type="button" id="made-with" class="made-with" aria-pressed="false"
                 title="your key's own word about the tool it used, not proof the app wrote it.">made with Rolling Papers</button>
       </p>
-
-      <h2>Published</h2>
-      <table>
-        <thead><tr><th>Event</th><th>Account</th><th>Relays</th><th></th></tr></thead>
-        <tbody id="published"></tbody>
-      </table>
 
       <!-- Collapsed on purpose. A relay list is not something anyone has to understand to publish
            their first episode, and a new account that wanders in here can give itself a problem it
@@ -467,6 +469,11 @@
       let currentId = null;
       /** What the user has typed, per event, so re-renders don't lose it. */
       let bundle = { context: {}, events: {} };
+      /**
+       * Event id -> its card is open. Every card starts collapsed; renderEvents rebuilds the DOM on
+       * every checkbox change, so open/closed lives here rather than on nodes that were replaced.
+       */
+      const openCards = new Set();
       /** True when there is a feed to pick episodes from (not merely an answered question). */
       let feedReady = false;
       /**
@@ -742,24 +749,74 @@
           const card = el("div", { className: "event-card" });
           if (!state.enabled) card.classList.add("off");
 
+          const body = el("div", { className: "event-body", id: "body-" + spec.id });
+          const opened = openCards.has(spec.id);
+          body.hidden = !opened;
+
           const head = el("div", { className: "event-head" });
+          head.setAttribute("role", "button");
+          head.tabIndex = 0;
+          head.setAttribute("aria-expanded", String(opened));
+          head.setAttribute("aria-controls", "body-" + spec.id);
           const include = el("input", { type: "checkbox", id: "e-" + spec.id });
           include.checked = state.enabled;
           include.addEventListener("change", () => {
             state.enabled = include.checked;
+            // Turning a card on is a request to work on it, so it opens. Turning one off leaves
+            // the card where the person left it.
+            if (state.enabled) openCards.add(spec.id);
             renderEvents();
             renderPreviewSoon();
           });
           const headLabel = el("label", { htmlFor: "e-" + spec.id, style: "margin:0;text-transform:none;letter-spacing:0;font-size:1rem" }, spec.label);
           head.append(include, headLabel, el("span", { className: "kind" }, "kind " + spec.kind));
+
+          // The head names every switch that is on, so a collapsed card still says what it does
+          // ("attached to the show") and a setting cannot hide behind the fold.
+          const onSwitches = [];
+          if (spec.tags.some((t) => t.episode) && state.attach) onSwitches.push("attached to the show");
+          for (const toggleSpec of spec.toggles ?? []) {
+            if (Boolean(state.toggles?.[toggleSpec.id])) onSwitches.push(toggleSpec.label);
+          }
+          if (spec.reference && Boolean(state.reference)) onSwitches.push(spec.reference.label);
+          const caret = el("span", { className: "event-caret" }, opened ? "\u25BE" : "\u25B8");
+          caret.setAttribute("aria-hidden", "true");
+          head.appendChild(caret);
+          if (onSwitches.length) {
+            head.appendChild(el("span", { className: "event-summary" }, onSwitches.join(" \u00b7 ")));
+          }
+
+          const toggleCard = () => {
+            if (openCards.has(spec.id)) openCards.delete(spec.id);
+            else openCards.add(spec.id);
+            const nowOpen = openCards.has(spec.id);
+            body.hidden = !nowOpen;
+            head.setAttribute("aria-expanded", String(nowOpen));
+            caret.textContent = nowOpen ? "\u25BE" : "\u25B8";
+          };
+          head.addEventListener("click", (event) => {
+            // The include checkbox and its label have their own job; a click on either must not
+            // also fold the card.
+            if (event.target.closest("input, label")) return;
+            toggleCard();
+          });
+          head.addEventListener("keydown", (event) => {
+            if (event.target !== head) return;
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              toggleCard();
+            }
+          });
           card.appendChild(head);
-          card.appendChild(el("p", { className: "event-desc" }, spec.description));
+
+          card.appendChild(body);
+          body.appendChild(el("p", { className: "event-desc" }, spec.description));
 
           // A republish of an addressable kind is a revision, not a second event, and that is why
           // its text is deliberately left in the form after publishing. Said here, once, where the
           // text is — a status line after a publish scrolls away and leaves the question behind.
           if (spec.kind >= 30000 && spec.kind < 40000) {
-            card.appendChild(
+            body.appendChild(
               el("p", { className: "hint", style: "margin:0.3rem 0 0" },
                 `Editable: publishing again replaces this same ${spec.label.toLowerCase()} rather than making a second one, which is why the text stays here after a publish.`),
             );
@@ -788,6 +845,7 @@
             input.checked = Boolean(state.toggles[toggleSpec.id]);
             input.addEventListener("change", () => {
               state.toggles[toggleSpec.id] = input.checked;
+              renderEvents();
               renderPreviewSoon();
             });
             wrap.append(input, el("span", {}, toggleSpec.label));
@@ -811,12 +869,13 @@
             ref.checked = Boolean(state.reference);
             ref.addEventListener("change", () => {
               state.reference = ref.checked;
+              renderEvents();
               renderPreviewSoon();
             });
             refWrap.append(ref, el("span", {}, spec.reference.label));
             switches.appendChild(refWrap);
           }
-          card.appendChild(switches);
+          body.appendChild(switches);
 
           for (const field of spec.fields) {
             const wrap = el("div");
@@ -835,11 +894,11 @@
               renderPreviewSoon();
             });
             wrap.appendChild(input);
-            card.appendChild(wrap);
+            body.appendChild(wrap);
           }
 
           const preview = el("div", { className: "preview", id: "preview-" + spec.id });
-          card.appendChild(preview);
+          body.appendChild(preview);
           fieldset.appendChild(card);
         }
         eventsEl.appendChild(fieldset);
@@ -974,6 +1033,7 @@
           lane.events.map((e) => `${e.label} (kind ${e.kind})`).join(" + ");
 
         // Fresh bundle for this lane.
+        openCards.clear();
         bundle = { context: {}, events: {} };
         for (const spec of lane.events) {
           bundle.events[spec.id] = {
@@ -1388,8 +1448,11 @@
         img.alt = "pairing QR";
         img.width = 240;
         img.height = 240;
+        // Hidden until its pixels arrive, so a held fetch cannot leave a 240px empty slot.
+        img.hidden = true;
         img.onload = () => {
           if (qr.dataset.uri !== uri) return;
+          img.hidden = false;
           qr.style.background = "#fff";
           qr.style.padding = "8px";
           qr.style.borderRadius = "4px";
@@ -1620,6 +1683,7 @@
           const open = el("button", { type: "button", className: "ghost", textContent: "Open" });
           open.addEventListener("click", () => {
             currentId = d.id;
+            openCards.clear();
             bundle = { context: d.fields.context || {}, events: d.fields.events || {} };
             selectDraftsIdentity(d);
             renderContext();
@@ -2133,6 +2197,7 @@
             picker2.value = draft.lane;
             await loadLane(draft.lane, { skipPreview: true });
             currentId = draft.id;
+            openCards.clear();
             bundle = { context: draft.fields.context || {}, events: draft.fields.events || {} };
             selectDraftsIdentity(draft);
             renderContext();
