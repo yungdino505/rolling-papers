@@ -97,7 +97,7 @@ export async function fetchFeed(url: string): Promise<Feed> {
   const res = await fetch(url, {
     // Bump this with package.json: it is the version a podcast host's access log will show, and
     // nothing here fails when the two drift.
-    headers: { "user-agent": "rolling-papers/1.0.8 (+local)", accept: "application/rss+xml, application/xml;q=0.9, */*;q=0.8" },
+    headers: { "user-agent": "rolling-papers/1.0.9 (+local)", accept: "application/rss+xml, application/xml;q=0.9, */*;q=0.8" },
   });
   if (!res.ok) throw new Error(`feed returned ${res.status}`);
   return parseFeed(await res.text());
