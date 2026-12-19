@@ -304,33 +304,52 @@ describe("the first-run panel", () => {
     expect(html).toMatch(/id="pair-offer"[^>]*hidden/);
   });
 
-  // The QR is a PNG from an endpoint that can wait on a cold amy call, so unhiding the offer when
-  // the offer arrives paints an empty white square before the image exists. The panel waits for
-  // the image instead.
+  // The QR is an image fetched after the offer arrives, so unhiding the offer with it paints an
+  // empty white square for the frame before the image exists. The panel waits for the image
+  // instead, and each handler ignores answers meant for an older offer.
   test("the pairing offer stays hidden until its QR image has loaded", async () => {
     const html = await (await fetch(`${base}/`)).text();
     const waiting = html.slice(html.indexOf('if (state.status === "waiting")'));
     const branch = waiting.slice(0, waiting.indexOf("if (pairTimer)"));
     expect(branch).toContain("qr.dataset.uri !== state.uri");
     expect(branch).not.toMatch(/pair-offer"\)\.hidden\s*=\s*false/);
-    const load = html.indexOf("img.onload");
-    const fail = html.indexOf("img.onerror");
-    const src = html.indexOf("img.src =");
+
+    const block = html.slice(html.indexOf("function drawPairQr"), html.indexOf("async function pollPairing"));
+    const load = block.indexOf("img.onload");
+    const fail = block.indexOf("img.onerror");
+    const src = block.indexOf("img.src =");
     expect(load).toBeGreaterThan(-1);
     expect(fail).toBeGreaterThan(load);
     expect(src).toBeGreaterThan(fail);
-    expect(html).toMatch(/img\.onload\s*=\s*\(\)\s*=>\s*\{[\s\S]{0,200}?pair-offer"\)\.hidden\s*=\s*false/);
+
+    // Nothing white before the image loads; the backing arrives with the unhide.
+    const beforeLoad = block.slice(0, load);
+    expect(beforeLoad).not.toContain("#fff");
+    expect(beforeLoad).not.toContain('padding = "8px"');
+    const onload = block.slice(load, fail);
+    expect(onload).toMatch(/if \(qr\.dataset\.uri !== uri\) return;/);
+    expect(onload).toMatch(/background = "#fff"/);
+    expect(onload).toMatch(/padding = "8px"/);
+    expect(onload).toMatch(/pair-offer"\)\.hidden = false/);
   });
 
-  test("a failed QR image shows a plain line with a retry and no white box", async () => {
+  test("a failed QR image shows a plain line with a retry and no white box, keeping the offer keyed", async () => {
     const html = await (await fetch(`${base}/`)).text();
-    expect(html).toMatch(/img\.onerror\s*=/);
-    expect(html).toMatch(/background\s*=\s*"?transparent/);
-    expect(html).toContain("Try again");
+    const block = html.slice(html.indexOf("function drawPairQr"), html.indexOf("async function pollPairing"));
+    const onerror = block.slice(block.indexOf("img.onerror"), block.indexOf("img.src ="));
+    expect(onerror).toMatch(/if \(qr\.dataset\.uri !== uri\) return;/);
+    expect(onerror).toMatch(/background = "transparent"/);
+    expect(onerror).toContain("Try again");
+    expect(onerror).not.toContain("#fff");
+    // The offer stays recorded through a failure: deleting it here would make every poll redraw
+    // and wipe the retry line.
+    expect(onerror).not.toContain("delete qr.dataset.uri");
   });
 
   test("an offer that goes away clears what was drawn", async () => {
     const html = await (await fetch(`${base}/`)).text();
+    const noUri = html.slice(html.indexOf("if (!state.uri) {"));
+    expect(noUri.slice(0, 350)).toContain("delete qr.dataset.uri");
     const paired = html.slice(html.indexOf('state.status === "paired"'));
     expect(paired.slice(0, 2000)).toContain("delete qr.dataset.uri");
     const failed = html.slice(html.indexOf('state.status === "failed"'));

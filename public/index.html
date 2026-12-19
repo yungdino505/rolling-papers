@@ -1372,26 +1372,32 @@
       }
 
       /**
-       * Draw the pairing code. The panel is unhidden only once the image has loaded: the PNG comes
-       * from an endpoint that can wait on a cold amy call, and unhiding before it arrives paints an
-       * empty white box beside the scan line. A failed image is a plain line with a retry, not an
-       * empty box.
+       * Draw the pairing code. The panel is unhidden only once the image has loaded: the image is
+       * served from /api/pair/qr, and unhiding before it arrives paints an empty white box beside
+       * the scan line for the frame it takes to arrive. A failed image is a plain line with a retry,
+       * not an empty box. Both handlers are keyed to the offer this image belongs to, so a late
+       * answer for an older offer cannot touch a newer one or unhide a panel that closed.
        */
       function drawPairQr(qr, uri) {
         qr.dataset.uri = uri;
         qr.innerHTML = "";
-        qr.style.background = "#fff";
-        qr.style.padding = "8px";
-        qr.style.borderRadius = "4px";
-        qr.style.lineHeight = "0";
+        qr.style.background = "transparent";
+        qr.style.padding = "0";
+        qr.style.lineHeight = "normal";
         const img = document.createElement("img");
         img.alt = "pairing QR";
         img.width = 240;
         img.height = 240;
         img.onload = () => {
+          if (qr.dataset.uri !== uri) return;
+          qr.style.background = "#fff";
+          qr.style.padding = "8px";
+          qr.style.borderRadius = "4px";
+          qr.style.lineHeight = "0";
           document.getElementById("pair-offer").hidden = false;
         };
         img.onerror = () => {
+          if (qr.dataset.uri !== uri) return;
           qr.innerHTML = "";
           qr.style.background = "transparent";
           qr.style.padding = "0";
