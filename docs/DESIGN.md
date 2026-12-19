@@ -26,7 +26,12 @@ happens only when you publish. One SQLite file holds every draft and every publi
 6. **Signing is NIP-46 through amy — never a local nsec.** Paired once by QR with any NIP-46
    signer (Amber, Clave, nsec.app). The signer must be
    reachable at publish; that failure belongs on the compose screen, not at the deadline.
-7. **Platform: local web app on 127.0.0.1, Windows-first, Bun + TypeScript, one process.**
+7. **Platform: local web app on 127.0.0.1, Windows-first, Bun + TypeScript, one process.** Desktop,
+   because the two jobs differ. A phone is where you read, and where a thought is captured before it
+   is gone; publishing from one suits what you find and send in the same breath. Here, the work
+   itself is made somewhere else first, on whatever tools its maker chose, and this app sits on that
+   machine as the final step to publishing on the protocol. No uploading the product to a phone or
+   website stands between what you made and the relay.
 8. **Harden the seams, not the surface.** Hard blocks on signing, publishing and deleting;
    deliberately rough on layout and copy.
 9. **Verify by dogfooding** — open the profile in a real client rather than building a preview.
