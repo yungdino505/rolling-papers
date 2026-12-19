@@ -58,7 +58,37 @@ browser (plain HTML, no build step)
 - **A signer, not a key** — pairing is a QR scan into any NIP-46 signer (Amber, Clave, nsec.app). Nothing signs unless you
   approve it, and the key never touches this machine.
 
+## Requirements
+
+**An Intel Core CPU from 2013 or later (Haswell), or any AMD Ryzen.** One exception: **Pentium- and
+Celeron-branded Intel chips never have what amy needs, however recent they are.** The requirement is
+AVX2. amy's bundled secp256k1 is built for it, and on a chip without it that library traps with
+`SIGILL` in `secp256k1_selftest_sha256` before it signs anything.
+
+This is amy's requirement, not the app's. The app starts and drafts save on such a machine; what
+cannot happen is anything that signs, and pairing gets there first. If the app tells you the CPU
+cannot sign, it is not your signer and not your pairing.
+
+```sh
+grep -c avx2 /proc/cpuinfo        # Linux: 0 means this machine cannot sign
+(Get-CimInstance Win32_Processor).Name   # Windows: is it a Pentium, a Celeron, or a pre-2013 Core?
+```
+
+If the answer is bad: an older amy (`AMY_ROOT=<path to an amy checkout or unpacked release>`) *may*
+not need AVX2, but that is untested here, so treat it as something to try rather than a fix. The
+worked alternative is a machine that has it. The real fix is the in-process JS signer parked in
+`docs/DESIGN.md`, which needs no native code.
+
+**What has actually been run on Linux.** The 1.0.7 Linux archive was downloaded, checked against its
+`SHA256SUMS.txt`, unpacked and started on Ubuntu 26.04 on 18 December 2026, where it answered on
+`127.0.0.1:8787`, found the bundled amy and opened a pairing offer. What that does not cover is a
+completed pairing, so no note has been signed or published from Linux yet, and nobody has watched the
+page in a Linux browser.
+
 ## Privacy
+
+What follows was checked against the code on 2026-12-19. If this copy is older than the build you're
+running, the code is the newer answer.
 
 The interface is served on `127.0.0.1:8787` and drafts live in one local SQLite file, so nothing you
 write reaches anyone until you publish it. This is what the app tells the network, in the order it
@@ -91,32 +121,9 @@ If you'd rather not hand your address to all of those, the order matters more th
 A VPN changes the address a relay sees when you connect. It doesn't stop a relay from tying two keys
 that published from the same exit in the same hour.
 
-## Requirements
-
-**An Intel Core CPU from 2013 or later (Haswell), or any AMD Ryzen.** One exception: **Pentium- and
-Celeron-branded Intel chips never have what amy needs, however recent they are.** The requirement is
-AVX2. amy's bundled secp256k1 is built for it, and on a chip without it that library traps with
-`SIGILL` in `secp256k1_selftest_sha256` before it signs anything.
-
-This is amy's requirement, not the app's. The app starts and drafts save on such a machine; what
-cannot happen is anything that signs, and pairing gets there first. If the app tells you the CPU
-cannot sign, it is not your signer and not your pairing.
-
-```sh
-grep -c avx2 /proc/cpuinfo        # Linux: 0 means this machine cannot sign
-(Get-CimInstance Win32_Processor).Name   # Windows: is it a Pentium, a Celeron, or a pre-2013 Core?
-```
-
-If the answer is bad: an older amy (`AMY_ROOT=<path to an amy checkout or unpacked release>`) *may*
-not need AVX2, but that is untested here, so treat it as something to try rather than a fix. The
-worked alternative is a machine that has it. The real fix is the in-process JS signer parked in
-`docs/DESIGN.md`, which needs no native code.
-
-**What has actually been run on Linux.** The 1.0.7 Linux archive was downloaded, checked against its
-`SHA256SUMS.txt`, unpacked and started on Ubuntu 26.04 on 18 December 2026, where it answered on
-`127.0.0.1:8787`, found the bundled amy and opened a pairing offer. What that does not cover is a
-completed pairing, so no note has been signed or published from Linux yet, and nobody has watched the
-page in a Linux browser.
+The rest depends on things this file can't see: who runs the relays you publish to, whether your feed
+host and those relays are the same party, and whether your signer's relay is a third one. Answer those
+for your own setup; the list above can't do it for you.
 
 ## Install
 
