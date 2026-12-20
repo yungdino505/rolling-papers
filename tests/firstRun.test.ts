@@ -826,3 +826,54 @@ describe("a page from an older run says so instead of throwing a parse error", (
     expect(html).not.toContain("amy is not installed");
   });
 });
+
+describe("where the profile lookup asks, and what a degraded answer means", () => {
+  test("the configured relay set goes out as --relay", async () => {
+    const { runner, calls } = kindZero({ [ALICE]: JSON.stringify({ name: "Alice" }) });
+    expect(await profileName(ALICE, runner, { relays: ["wss://relay.primal.net/"] })).toBe("Alice");
+    expect(calls).toEqual([
+      ["fetch", "--kind", "0", "--author", ALICE, "--limit", "1", "--timeout", "5", "--relay", "wss://relay.primal.net/"],
+    ]);
+  });
+
+  test("no kind 0 from relays that all timed out is a timeout, not a key with no name", async () => {
+    const { name, reason } = await lookupProfile(ALICE, async () => ({
+      code: 0,
+      stdout: "",
+      stderr: "",
+      json: {
+        count: 0,
+        events: [],
+        relay_errors: { "wss://nos.lol/": { reason: "timeout", message: "no EOSE within --timeout" } },
+      },
+    }));
+    expect(name).toBeNull();
+    expect(reason).toBe("timeout");
+  });
+
+  test("a name that arrived despite another relay's failure is still the label", async () => {
+    const { name, reason } = await lookupProfile(ALICE, async () => ({
+      code: 0,
+      stdout: "",
+      stderr: "",
+      json: {
+        count: 1,
+        events: [{ content: JSON.stringify({ name: "Alice" }) }],
+        relay_errors: { "wss://nos.lol/": { reason: "timeout", message: "no EOSE within --timeout" } },
+      },
+    }));
+    expect(name).toBe("Alice");
+    expect(reason).toBeUndefined();
+  });
+
+  test("a clean empty answer is still no-profile rather than a failure", async () => {
+    const { name, reason } = await lookupProfile(ALICE, async () => ({
+      code: 0,
+      stdout: "",
+      stderr: "",
+      json: { count: 0, events: [] },
+    }));
+    expect(name).toBeNull();
+    expect(reason).toBe("no-profile");
+  });
+});

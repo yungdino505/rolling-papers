@@ -137,14 +137,14 @@ No Bun, no build step, no Java to find, nothing downloaded at runtime — amy tr
 ```sh
 # Linux: keep the folder structure, the binary looks for vendor/amy beside itself
 sha256sum -c SHA256SUMS.txt --ignore-missing
-mkdir -p rolling-papers && tar xzf rolling-papers-1.0.10-linux-x64.tar.gz -C rolling-papers
+mkdir -p rolling-papers && tar xzf rolling-papers-1.0.11-linux-x64.tar.gz -C rolling-papers
 cd rolling-papers && ./rolling-papers
 ```
 
 ```powershell
 # Windows: unpack the .tar.gz anywhere, then run rolling-papers.exe
 New-Item -ItemType Directory -Force -Path rolling-papers | Out-Null
-tar -xf rolling-papers-1.0.10-windows-x64.tar.gz -C rolling-papers
+tar -xf rolling-papers-1.0.11-windows-x64.tar.gz -C rolling-papers
 .\rolling-papers\rolling-papers.exe
 ```
 
@@ -271,7 +271,7 @@ If you install amy yourself, that's the copy used: `AMY_ROOT`, then `vendor/amy/
 
 ```sh
 bun install
-bun test         # 273 tests in 17 files
+bun test         # 287 tests in 18 files
 bun run dev      # http://127.0.0.1:8787
 bun run dist     # release archives for linux-x64 and windows-x64
 sh scripts/verify-release.sh out/dist/*.tar.gz   # everything a published archive must pass, in one pass
@@ -295,12 +295,12 @@ unpack instructions are proved rather than proofread. It prints counts and file 
 strings it matched: a tool that echoes what it found puts the finding in a transcript, which is the
 thing being avoided. `sh scripts/verify-release.sh --help` for the rest.
 
-`--published yungdino505/rolling-papers:v1.0.10` adds the one outward check: it compares each
+`--published yungdino505/rolling-papers:v1.0.11` adds the one outward check: it compares each
 archive with the digest GitHub serves for that tag, by name and digest, in one small API request.
 That is the difference between "this file is sound" and "this is the file on the release" — and
 the second is the one that was wrong once.
 
-`sh scripts/audit-release.sh v1.0.10` asks the question a stranger can ask, later, with no archive:
+`sh scripts/audit-release.sh v1.0.11` asks the question a stranger can ask, later, with no archive:
 does the release page still agree with its own `SHA256SUMS.txt`? It reads the asset list from the API
 and the sums file from the release, compares them per tag, and exits 0 only when every archive the
 page serves is described and the digests match. Two reads, no build, no 180 MB download, so it runs

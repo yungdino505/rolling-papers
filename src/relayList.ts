@@ -6,6 +6,7 @@
 // writer can never produce an `r` tag that means nothing. And saving requires at least one write
 // relay: a list that only reads is a list that tells nobody where your posts live.
 
+import { runAmy } from "./amyRunner";
 import type { FieldError } from "./lane";
 import type { Runner, SignedEvent } from "./publish";
 import { signRawEvent } from "./publish";
@@ -148,7 +149,10 @@ export interface SaveRelayListOutcome {
  */
 export async function saveRelayList(
   opts: SaveRelayListOptions,
-  runner: Runner,
+  // The default is load-bearing: the server injects no runner outside tests, so a required
+  // parameter here meant signing quietly used signRawEvent's own default and the publish below
+  // threw "runner is not a function" on every real save.
+  runner: Runner = runAmy,
 ): Promise<SaveRelayListOutcome> {
   const tags = relayListTags(opts.entries);
   const signed = await signRawEvent(

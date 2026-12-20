@@ -148,3 +148,82 @@ describe("what a failed lookup is called", () => {
     }
   });
 });
+
+describe("which relays the lookup asks", () => {
+  test("the configured set goes out as --relay, so amy's own defaults are never asked", async () => {
+    const seen: string[][] = [];
+    const runner: Runner = async (opts) => {
+      seen.push(opts.argv);
+      return { code: 0, stdout: "", stderr: "", json: { count: 0, events: [] } };
+    };
+    await relaysFor(NPUB, runner, { relays: ["wss://relay.primal.net/", "wss://relay.damus.io/"] });
+    expect(seen[0]).toEqual([
+      "fetch", "--kind", "10002", "--author", NPUB, "--limit", "1", "--timeout", "5",
+      "--relay", "wss://relay.primal.net/,wss://relay.damus.io/",
+    ]);
+  });
+
+  test("a different configured set is a different question, not a cache hit", async () => {
+    let calls = 0;
+    const runner: Runner = async () => {
+      calls += 1;
+      return { code: 0, stdout: "", stderr: "", json: { count: 0, events: [] } };
+    };
+    await relaysFor(NPUB, runner, { relays: ["wss://one.example/"] });
+    await relaysFor(NPUB, runner, { relays: ["wss://two.example/"] });
+    await relaysFor(NPUB, runner, { relays: ["wss://one.example/"] });
+    expect(calls).toBe(2);
+  });
+});
+
+describe("an empty answer from relays that failed along the way", () => {
+  const emptyWithErrors = (relay_errors: unknown, code = 0): Runner => async () => ({
+    code,
+    stdout: "",
+    stderr: "",
+    json: code === 0 ? { count: 0, events: [], relay_errors } : { error: "no_relay_served", relay_errors },
+  });
+
+  test("every queried relay timing out is a timeout, never 'this key has no list'", async () => {
+    const runner = emptyWithErrors({
+      "wss://nos.lol/": { reason: "timeout", message: "no EOSE within --timeout" },
+      "wss://nostr.mom/": { reason: "timeout", message: "no EOSE within --timeout" },
+    });
+    const list = await relaysFor(NPUB, runner);
+    expect(list.unknown).toBe(true);
+    expect(list.reason).toBe("timeout");
+  });
+
+  test("a mixture that is not all timeouts is unreachable", async () => {
+    const runner = emptyWithErrors({
+      "wss://nos.lol/": { reason: "timeout", message: "no EOSE within --timeout" },
+      "wss://other.example/": { reason: "closed", message: "connection refused" },
+    });
+    expect((await relaysFor(NPUB, runner)).reason).toBe("unreachable");
+  });
+
+  test("a non-zero exit whose relays all timed out is still a timeout", async () => {
+    const runner = emptyWithErrors({ "wss://nos.lol/": { reason: "timeout", message: "no EOSE within --timeout" } }, 1);
+    expect((await relaysFor(NPUB, runner)).reason).toBe("timeout");
+  });
+
+  test("a clean empty answer still means the key has no list", async () => {
+    expect((await relaysFor(NPUB, emptyWithErrors({}))).reason).toBe("no-list");
+  });
+
+  test("a list that arrived alongside another relay's failure is a list, with no reason", async () => {
+    const runner: Runner = async () => ({
+      code: 0,
+      stdout: "",
+      stderr: "",
+      json: {
+        count: 1,
+        events: [{ id: "x", created_at: 1, kind: 10002, tags: [["r", "wss://relay.ditto.pub"]] }],
+        relay_errors: { "wss://nos.lol/": { reason: "timeout", message: "no EOSE within --timeout" } },
+      },
+    });
+    const list = await relaysFor(NPUB, runner);
+    expect(list.write).toEqual(["wss://relay.ditto.pub"]);
+    expect(list.reason).toBeUndefined();
+  });
+});

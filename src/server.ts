@@ -33,6 +33,7 @@ import {
   displayLabels,
   loadSettings,
   offeredRole,
+  profileNameResolved,
   renameIdentity,
   saveSettings,
   setupState,
@@ -42,7 +43,7 @@ import {
 } from "./settings";
 import { clearRelayCache, parseRelayTags, relayLookupProblem, relaysFor, resolveRelays, type RelayLookupReason } from "./relays";
 import { identityFromPairing, pubkeyHexFor } from "./identity";
-import { profileLookupNote } from "./profile";
+import { lookupProfile, profileLookupNote, type ProfileReason } from "./profile";
 import { publishBundle } from "./publish";
 import type { Runner } from "./publish";
 import { mergeRelayTargets, relayListTags, saveRelayList, validateRelayEntries } from "./relayList";
@@ -137,6 +138,10 @@ export function createApp(options: AppOptions = {}) {
    * is the durable half; this keeps the new label visible when the list itself came in as options.
    */
   const renamedIdentities = new Map<string, string>();
+  /** A profile's own name for a label pairing left as "My account", subordinate to an owner's rename. */
+  const profileNamed = new Map<string, string>();
+  /** Why a label is still the fallback after a fresh read, so the note says tonight's reason. */
+  const profileReasons = new Map<string, ProfileReason>();
 
   async function resolveIdentity(id?: string): Promise<Identity | undefined> {
     if (identityList().length === 0) return undefined;
@@ -152,10 +157,11 @@ export function createApp(options: AppOptions = {}) {
     return base
       .filter((i) => !removedIdentities.has(i.id))
       .map((i) => {
-        if (!renamedIdentities.has(i.id)) return i;
-        // A rename makes the label the owner's word, so the old profile fallback reason goes too.
+        // An owner's rename wins over anything a profile later says.
+        const named = renamedIdentities.get(i.id) ?? profileNamed.get(i.id);
+        if (named === undefined) return i;
         const { profileLookup: _dropped, ...rest } = i;
-        return { ...rest, name: renamedIdentities.get(i.id)! };
+        return { ...rest, name: named };
       });
   }
 
@@ -167,7 +173,7 @@ export function createApp(options: AppOptions = {}) {
     identity: Identity,
   ): Promise<{ relays: string[]; fromPubkey: boolean; reason?: RelayLookupReason | "no-write" }> {
     if (options.relays) return { relays: [...options.relays], fromPubkey: false };
-    const list = await relaysFor(identity.npub, options.runner);
+    const list = await relaysFor(identity.npub, options.runner, { relays: fallbackRelays() });
     const relays = resolveRelays(list, fallbackRelays());
     // `fromPubkey` is about where the answer actually came from: a list with only read relays
     // falls back too, and saying it came from the list would name relays it never contained.
@@ -251,6 +257,7 @@ export function createApp(options: AppOptions = {}) {
                 account: state.account,
                 role: state.role,
                 existing: before,
+                relays: fallbackRelays(),
                 runner: options.runner,
               });
               const { reRoled } = addIdentity(before, identity);
@@ -467,6 +474,28 @@ export function createApp(options: AppOptions = {}) {
       }
 
       if (req.method === "GET" && path === "/api/identities") {
+        // A key still wearing the fallback label gets a fresh read before anything is rendered,
+        // asking the app's own configured relays and the ones its list named — never amy's
+        // compiled-in defaults. An owner's rename never takes this branch, and a name that
+        // arrives is stored as the profile's word, exactly as pairing would have stored it.
+        for (const identity of identityList()) {
+          if (identity.name !== "My account" && !identity.profileLookup) continue;
+          let targets = fallbackRelays();
+          try {
+            const resolved = await relaySetFor(identity);
+            targets = [...new Set([...targets, ...resolved.relays])];
+          } catch {
+            // The fallback set alone is still a real question to ask; the list read has its own reason.
+          }
+          const profile = await lookupProfile(identity.npub, options.runner, { relays: targets.slice(0, 6) });
+          if (profile.name) {
+            profileNamed.set(identity.id, profile.name);
+            profileReasons.delete(identity.id);
+            if (!options.identities) profileNameResolved(identity.id, profile.name);
+          } else if (profile.reason) {
+            profileReasons.set(identity.id, profile.reason);
+          }
+        }
         const out = [];
         const labels = displayLabels(identityList());
         for (const identity of identityList()) {
@@ -490,7 +519,10 @@ export function createApp(options: AppOptions = {}) {
             // What the switch prints. The stored name is unsuffixed; two keys with the same name
             // get the word that tells them apart, and only where two names collide.
             label: labels.get(identity.id) ?? identity.name,
-            labelNote: identity.profileLookup ? profileLookupNote(identity.profileLookup) : undefined,
+            labelNote: (() => {
+              const reason = profileReasons.get(identity.id) ?? identity.profileLookup;
+              return reason ? profileLookupNote(reason) : undefined;
+            })(),
             npub: identity.npub,
             account: identity.account,
             role: identity.role,
@@ -761,7 +793,10 @@ export function createApp(options: AppOptions = {}) {
         if (!identity) return json(noIdentity(), 409);
         let list;
         try {
-          list = await relaysFor(identity.npub, options.runner, { fresh: url.searchParams.get("fresh") === "1" });
+          list = await relaysFor(identity.npub, options.runner, {
+            fresh: url.searchParams.get("fresh") === "1",
+            relays: fallbackRelays(),
+          });
         } catch (err) {
           return json({ ok: false, errors: [{ where: "relay", message: String(err) }] }, 502);
         }
@@ -818,7 +853,7 @@ export function createApp(options: AppOptions = {}) {
         // the previous version must be told, or it keeps serving it to whoever asks.
         let previous: string[] = [];
         try {
-          const old = await relaysFor(identity.npub, options.runner, { fresh: true });
+          const old = await relaysFor(identity.npub, options.runner, { fresh: true, relays: fallbackRelays() });
           previous = old.write;
         } catch {
           previous = [];

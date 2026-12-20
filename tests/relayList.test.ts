@@ -247,3 +247,14 @@ describe("a relay list lookup that did not finish", () => {
     }
   });
 });
+
+describe("the runner the real app does not inject", () => {
+  test("saveRelayList takes a default runner, so production cannot call the publish step with undefined", () => {
+    // Production calls saveRelayList(opts) with no second argument. A required parameter here
+    // meant signing quietly used signRawEvent's own default while the publish step threw
+    // "runner is not a function" on every real save — invisible to this file, because every
+    // test above injects a runner. A defaulted parameter is not counted in Function.length,
+    // so 1 is the production-safe shape.
+    expect(saveRelayList.length).toBe(1);
+  });
+});

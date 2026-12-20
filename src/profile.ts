@@ -9,6 +9,7 @@
 // or publish a kind 0; a test asserts that the recorded calls are fetches and nothing else.
 
 import { runAmy } from "./amyRunner";
+import { relayErrorsReason, relayFlags } from "./relays";
 import type { Runner } from "./publish";
 
 /** A label sits where a button sits: one line, and short enough to read beside its neighbour. */
@@ -25,8 +26,12 @@ export function profileNameOf(event: { content?: string; tags?: string[][] } | u
   return cleanLabel(fromContent ?? fromTags);
 }
 
-export async function profileName(npub: string, runner: Runner = runAmy): Promise<string | null> {
-  return (await lookupProfile(npub, runner)).name;
+export async function profileName(
+  npub: string,
+  runner: Runner = runAmy,
+  opts: { relays?: readonly string[] } = {},
+): Promise<string | null> {
+  return (await lookupProfile(npub, runner, opts)).name;
 }
 
 /** Why a profile lookup produced no name: absent, unreachable, too slow, or no amy to ask. */
@@ -39,14 +44,19 @@ export interface ProfileLookup {
 }
 
 /** The name inside a kind 0, with the reason when there is none to show. */
-export async function lookupProfile(npub: string, runner: Runner = runAmy): Promise<ProfileLookup> {
+export async function lookupProfile(
+  npub: string,
+  runner: Runner = runAmy,
+  opts: { relays?: readonly string[] } = {},
+): Promise<ProfileLookup> {
   let result;
   try {
-    // Same call shape `relays.ts` makes for kind 10002. The timeout is amy's own, deliberately
-    // short: this resolves while the page is waiting for the pairing to land, and a relay set that
-    // will not answer must cost a few seconds, not the screen.
+    // Same call shape `relays.ts` makes for kind 10002, down to the configured relay set: amy's
+    // own defaults would look for a name on relays the key has never used. The timeout is amy's
+    // own, deliberately short: this resolves while the page is waiting for the pairing to land,
+    // and a relay set that will not answer must cost a few seconds, not the screen.
     result = await runner({
-      argv: ["fetch", "--kind", "0", "--author", npub, "--limit", "1", "--timeout", "5"],
+      argv: ["fetch", "--kind", "0", "--author", npub, "--limit", "1", "--timeout", "5", ...relayFlags(opts.relays)],
     });
   } catch {
     // No amy: the lookup could not even start.
@@ -57,11 +67,18 @@ export async function lookupProfile(npub: string, runner: Runner = runAmy): Prom
   if (result.code === 124 || (typeof error === "string" && /timeout/i.test(error))) {
     return { name: null, reason: "timeout" };
   }
-  if (result.code !== 0 || result.json === null) return { name: null, reason: "unreachable" };
 
   const events = (result.json as { events?: Array<{ content?: string; tags?: string[][] }> } | null)?.events ?? [];
   const name = profileNameOf(events[0]);
-  return name ? { name } : { name: null, reason: "no-profile" };
+  if (name) return { name };
+  // No kind 0 came back. If relays failed along the way that is a degraded lookup, not proof the
+  // key has no name — the same distinction `relays.ts` keeps for the relay list.
+  if (!events.length) {
+    const degraded = relayErrorsReason(result.json);
+    if (degraded) return { name: null, reason: degraded };
+  }
+  if (result.code !== 0 || result.json === null) return { name: null, reason: "unreachable" };
+  return { name: null, reason: "no-profile" };
 }
 
 /** One line for the identity bar, saying that the label is the fallback rather than a read profile. */

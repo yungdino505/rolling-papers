@@ -41,6 +41,8 @@ export interface PendingPairing {
   role?: IdentityRole | null;
   /** The identities this install already has, for the id and the role default. */
   existing: Identity[];
+  /** The app's configured relay set, so the profile lookup asks the key's own relays too. */
+  relays?: readonly string[];
   runner?: Runner;
 }
 
@@ -54,7 +56,7 @@ export interface PendingPairing {
  * Rename is right there.
  */
 export async function identityFromPairing(pairing: PendingPairing): Promise<Identity> {
-  const resolved = await lookupProfile(pairing.npub, pairing.runner);
+  const resolved = await lookupProfile(pairing.npub, pairing.runner, { relays: pairing.relays });
   const name = resolved.name ?? "My account";
   const role =
     pairing.role === null

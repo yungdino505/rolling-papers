@@ -285,6 +285,22 @@ export function upsertIdentity(identity: Identity): Settings {
 }
 
 /**
+ * A label read off the key's own kind 0, arriving after pairing left the fallback in place. Not a
+ * rename: the owner never typed this, and a label they did type is left alone. Returns undefined
+ * when there is no such identity, or its label is no longer the fallback one.
+ */
+export function profileNameResolved(id: string, name: string): Identity | undefined {
+  const settings = loadSettings();
+  const target = settings.identities.find((i) => i.id === id);
+  if (!target) return undefined;
+  if (target.name !== "My account" && !target.profileLookup) return undefined;
+  const { profileLookup: _dropped, ...rest } = target;
+  const named: Identity = { ...rest, name };
+  saveSettings({ identities: settings.identities.map((i) => (i.id === id ? named : i)) });
+  return named;
+}
+
+/**
  * Change what an identity is called, and nothing else. The id is what a draft records, so it stays
  * exactly as it was: a rename can never point a saved draft at a different key. A publish is filed
  * under the npub it went out from and the draft it came from, and neither of those is the label.
