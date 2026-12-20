@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { merchListing, podcastEpisode, prepareBundle, addressOf, type BundleDraft } from "../src/lane";
+import { encodeNaddr } from "./naddr";
 
 const HEX = "c8d4cb64dfbfacda6a4551703c560b71e370099f798397406c8e3246f4bf6c4d";
 
@@ -498,5 +499,238 @@ describe("an article on its own, with no episode", () => {
     const b = prepareBundle(podcastEpisode, { ...bundle(), events: { article: { enabled: true, attach: true, fields: { title: "Detroit Starter Pack", body: "Bonus notes." } } } }, HEX);
     const article = b.events.find((e) => e.id === "article")!;
     expect(article.tags.filter((t) => t[0] === "d")).toEqual([["d", `episode:${context.itemGuid}`]]);
+  });
+});
+
+// Added 2026-12-19: a topic list typed with commas is the same list as one typed line by line, on
+// both events; a comma inside a shop image URL is not a separator.
+describe("topics separated by commas or new lines", () => {
+  const withTopics = (topics: string) => ({
+    context,
+    events: {
+      article: { enabled: true, attach: true, fields: { title: "Detroit", body: "Notes.", topics } },
+      note: { enabled: true, attach: true, fields: { body: "New episode.", topics } },
+    },
+  });
+  const topicTags = (topics: string) =>
+    prepareBundle(podcastEpisode, withTopics(topics), HEX).events.map((e) =>
+      e.tags.filter((t) => t[0] === "t").map((t) => t[1]),
+    );
+
+  test("a comma list and the same text on three lines produce the same three t tags", () => {
+    const expected = [
+      ["nostr", "podcasting", "rollingpapers"],
+      ["nostr", "podcasting", "rollingpapers"],
+    ];
+    expect(topicTags("nostr, podcasting, rollingpapers")).toEqual(expected);
+    expect(topicTags("nostr\npodcasting\nrollingpapers")).toEqual(expected);
+    expect(topicTags("nostr, podcasting\nrollingpapers")).toEqual(expected);
+  });
+
+  test("the over-five warning counts a comma list the same way it counts lines", () => {
+    const b = prepareBundle(podcastEpisode, withTopics("a, b, c, d, e, f"), HEX);
+    expect(b.ok).toBe(true);
+    expect(b.warnings.some((w) => w.message.includes("6 topics"))).toBe(true);
+  });
+
+  test("the field says how to separate them, once, in the form's own words", () => {
+    for (const event of podcastEpisode.events) {
+      const field = event.fields.find((f) => f.key === "topics")!;
+      expect(field.label).toBe("Topics (optional — separate with commas or new lines)");
+    }
+  });
+
+  test("a URL containing a comma stays one image on a listing", () => {
+    const url = "https://example.com/img,2.jpg";
+    const b = prepareBundle(
+      merchListing,
+      {
+        context: {},
+        events: {
+          listing: {
+            enabled: true,
+            attach: false,
+            fields: { title: "Chair", slug: "chair", body: "A chair.", images: url, price: "25", currency: "USD" },
+          },
+        },
+      },
+      HEX,
+    );
+    expect(b.errors).toEqual([]);
+    expect(b.events[0]!.tags.filter((t) => t[0] === "image").map((t) => t[1])).toEqual([url]);
+  });
+});
+
+// Added 2026-12-19: a note that links its article shows the article's picture; a picture field on
+// the note draws it a second time. And an naddr typed into the note must not point at a revision
+// key the article will not publish under.
+describe("the two warnings the form can give before the signer is asked", () => {
+  const naddr = (key: string, overrides: Partial<{ author: string; kind: number }> = {}) =>
+    encodeNaddr({ d: key, author: overrides.author ?? HEX, kind: overrides.kind ?? 30023 });
+
+  const standalone = (fields: Record<string, string>, noteBody: string) => ({
+    context: {},
+    events: {
+      article: { enabled: true, attach: false, fields: { title: "Detroit Starter Pack", body: "Notes.", ...fields } },
+      note: {
+        enabled: true,
+        attach: false,
+        reference: true,
+        fields: { body: noteBody },
+      },
+    },
+  });
+
+  test("an naddr for this key and kind is refused to be left keyless, and stays a warning", () => {
+    const b = prepareBundle(podcastEpisode, standalone({}, `The long read: nostr:${naddr("my-key")}`), HEX);
+    expect(b.ok).toBe(true);
+    const warning = b.warnings.find((w) => w.event === "article" && w.where === "revisionKey");
+    expect(warning).toBeDefined();
+    expect(warning!.message).toContain("Revision key");
+    expect(warning!.message).toContain("my-key");
+    expect(warning!.message).toContain("detroit-starter-pack");
+    expect(warning!.message).toContain("fill the Revision key so the two agree");
+  });
+
+  test("a revision key typed by hand keeps the naddr in step and raises nothing", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      standalone({ revisionKey: "my-key" }, `The long read: nostr:${naddr("my-key")}`),
+      HEX,
+    );
+    expect(b.warnings.some((w) => w.event === "article" && w.where === "revisionKey")).toBe(false);
+  });
+
+  test("an naddr for another author or another kind is not this article's link", () => {
+    const otherAuthor = "a".repeat(64);
+    for (const link of [naddr("my-key", { author: otherAuthor }), naddr("my-key", { kind: 1 }), "no address here"]) {
+      const b = prepareBundle(podcastEpisode, standalone({}, `Read ${link}`), HEX);
+      expect(b.warnings.some((w) => w.where === "revisionKey")).toBe(false);
+    }
+  });
+
+  test("a note picture on a note that links the pictured article warns about the double draw", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      bundle({
+        article: {
+          enabled: true,
+          attach: true,
+          fields: { title: "Detroit", body: "Notes.", image: "https://assets.example/cover.jpg" },
+        },
+        note: {
+          enabled: true,
+          attach: true,
+          reference: true,
+          fields: { body: "New episode.", image: "https://assets.example/cover.jpg" },
+        },
+      }),
+      HEX,
+    );
+    const warning = b.warnings.find((w) => w.event === "note" && w.where === "image");
+    expect(warning).toBeDefined();
+    expect(warning!.message).toContain("twice");
+  });
+
+  test("no picture in the note, no link, or no article picture means no warning", () => {
+    const warns = (reference: boolean, images: { article: string; note: string }) =>
+      prepareBundle(
+        podcastEpisode,
+        bundle({
+          article: {
+            enabled: true,
+            attach: true,
+            fields: { title: "Detroit", body: "Notes.", ...(images.article ? { image: images.article } : {}) },
+          },
+          note: {
+            enabled: true,
+            attach: true,
+            reference,
+            fields: { body: "New episode.", ...(images.note ? { image: images.note } : {}) },
+          },
+        }),
+        HEX,
+      ).warnings.some((w) => w.event === "note" && w.where === "image");
+
+    expect(warns(true, { article: "https://assets.example/a.jpg", note: "" })).toBe(false);
+    expect(warns(false, { article: "https://assets.example/a.jpg", note: "https://assets.example/a.jpg" })).toBe(false);
+    expect(warns(true, { article: "", note: "https://assets.example/a.jpg" })).toBe(false);
+    expect(warns(true, { article: "https://assets.example/a.jpg", note: "https://assets.example/a.jpg" })).toBe(true);
+  });
+
+  test("the note's Picture hint says that a linked article already shows its own picture", () => {
+    const note = podcastEpisode.events.find((e) => e.id === "note")!;
+    const field = note.fields.find((f) => f.key === "image")!;
+    expect(field.hint).toContain("Picking an episode fills in its artwork");
+    expect(field.hint).toMatch(/links an article already shows that article's picture/);
+    expect(field.hint).toMatch(/draws it twice/);
+  });
+});
+
+describe("5a stays quiet when the link already agrees", () => {
+  const link = (d: string) => encodeNaddr({ d, author: HEX, kind: 30023 });
+
+  test("a detached article whose blank key was taken from the title matches an naddr with that d", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      {
+        context: {},
+        events: {
+          article: { enabled: true, attach: false, fields: { title: "Detroit Starter Pack", body: "Notes." } },
+          note: {
+            enabled: true,
+            attach: true,
+            reference: true,
+            fields: { body: `Read nostr:${link("detroit-starter-pack")}` },
+          },
+        },
+      },
+      HEX,
+    );
+    expect(b.warnings.some((w) => w.where === "revisionKey")).toBe(false);
+  });
+
+  test("an attached article warns when the naddr names the title-derived key instead of the episode key", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      {
+        context,
+        events: {
+          article: { enabled: true, attach: true, fields: { title: "Detroit Starter Pack", body: "Notes." } },
+          note: {
+            enabled: true,
+            attach: true,
+            reference: true,
+            fields: { body: `Read nostr:${link("detroit-starter-pack")}` },
+          },
+        },
+      },
+      HEX,
+    );
+    expect(b.warnings.some((w) => w.where === "revisionKey")).toBe(true);
+    const warning = b.warnings.find((w) => w.where === "revisionKey")!;
+    expect(warning.message).toContain("untick attached to the show");
+    expect(warning.message).toContain("update the note's link");
+    expect(warning.message).not.toContain("fill the Revision key");
+  });
+
+  test("an attached article whose naddr names the episode key raises nothing", () => {
+    const b = prepareBundle(
+      podcastEpisode,
+      {
+        context,
+        events: {
+          article: { enabled: true, attach: true, fields: { title: "Detroit Starter Pack", body: "Notes." } },
+          note: {
+            enabled: true,
+            attach: true,
+            reference: true,
+            fields: { body: `Read nostr:${link(`episode:${context.itemGuid}`)}` },
+          },
+        },
+      },
+      HEX,
+    );
+    expect(b.warnings.some((w) => w.where === "revisionKey")).toBe(false);
   });
 });

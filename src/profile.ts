@@ -26,20 +26,56 @@ export function profileNameOf(event: { content?: string; tags?: string[][] } | u
 }
 
 export async function profileName(npub: string, runner: Runner = runAmy): Promise<string | null> {
+  return (await lookupProfile(npub, runner)).name;
+}
+
+/** Why a profile lookup produced no name: absent, unreachable, too slow, or no amy to ask. */
+export type ProfileReason = "no-profile" | "no-amy" | "timeout" | "unreachable";
+
+export interface ProfileLookup {
+  name: string | null;
+  /** Absent when a name was read. */
+  reason?: ProfileReason;
+}
+
+/** The name inside a kind 0, with the reason when there is none to show. */
+export async function lookupProfile(npub: string, runner: Runner = runAmy): Promise<ProfileLookup> {
+  let result;
   try {
     // Same call shape `relays.ts` makes for kind 10002. The timeout is amy's own, deliberately
     // short: this resolves while the page is waiting for the pairing to land, and a relay set that
     // will not answer must cost a few seconds, not the screen.
-    const result = await runner({
+    result = await runner({
       argv: ["fetch", "--kind", "0", "--author", npub, "--limit", "1", "--timeout", "5"],
     });
-    const events = (result.json as { events?: Array<{ content?: string; tags?: string[][] }> } | null)?.events ?? [];
-    if (result.code !== 0) return null;
-    return profileNameOf(events[0]);
   } catch {
-    // No amy, no network, no profile: all three mean "call it My account", never an error a person
-    // has to read before they can publish anything.
-    return null;
+    // No amy: the lookup could not even start.
+    return { name: null, reason: "no-amy" };
+  }
+
+  const error = (result.json as { error?: unknown } | null)?.error;
+  if (result.code === 124 || (typeof error === "string" && /timeout/i.test(error))) {
+    return { name: null, reason: "timeout" };
+  }
+  if (result.code !== 0 || result.json === null) return { name: null, reason: "unreachable" };
+
+  const events = (result.json as { events?: Array<{ content?: string; tags?: string[][] }> } | null)?.events ?? [];
+  const name = profileNameOf(events[0]);
+  return name ? { name } : { name: null, reason: "no-profile" };
+}
+
+/** One line for the identity bar, saying that the label is the fallback rather than a read profile. */
+export function profileLookupNote(reason: ProfileReason): string {
+  switch (reason) {
+    case "no-profile":
+      // A fresh key with no kind 0 is not a failure; it simply has no name to read yet.
+      return "no profile found — labelled “My account”";
+    case "no-amy":
+      return "profile could not be read — amy is not available";
+    case "timeout":
+      return "profile could not be read — the lookup timed out";
+    case "unreachable":
+      return "profile could not be read — no relay answered";
   }
 }
 

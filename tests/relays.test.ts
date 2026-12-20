@@ -1,12 +1,15 @@
 // Relay lists come from the pubkey, not from us.
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { clearRelayCache, relaysFor, resolveRelays } from "../src/relays";
+import { afterEach, beforeEach, describe, expect, test, setSystemTime } from "bun:test";
+import { clearRelayCache, relayLookupProblem, relaysFor, resolveRelays } from "../src/relays";
 import type { Runner } from "../src/publish";
 import type { AmyResult } from "../src/amyRunner";
 
 beforeEach(() => clearRelayCache());
-afterEach(() => clearRelayCache());
+afterEach(() => {
+  clearRelayCache();
+  setSystemTime();
+});
 
 function runnerWith(tags: string[][], code = 0): Runner {
   return async (): Promise<AmyResult> => ({
@@ -39,16 +42,109 @@ describe("relaysFor", () => {
   test("an account with no NIP-65 list is unknown, not empty", async () => {
     const list = await relaysFor(NPUB, runnerWith([]));
     expect(list.unknown).toBe(true);
+    expect(list.reason).toBe("no-list");
     expect(resolveRelays(list, ["wss://fallback.example/"])).toEqual(["wss://fallback.example/"]);
   });
 
-  test("a failed fetch falls back rather than throwing", async () => {
+  test("a failed fetch is unreachable rather than no list, and still falls back", async () => {
     const list = await relaysFor(NPUB, runnerWith([], 1));
     expect(list.unknown).toBe(true);
+    expect(list.reason).toBe("unreachable");
+  });
+
+  test("no JSON on a zero exit is also unreachable, not an empty answer", async () => {
+    const silent: Runner = async () => ({ code: 0, stdout: "", stderr: "", json: null });
+    expect((await relaysFor(NPUB, silent)).reason).toBe("unreachable");
+  });
+
+  test("a timeout is its own reason, not the same as no list", async () => {
+    const timeout: Runner = async () => ({ code: 124, stdout: "", stderr: "", json: { error: "timeout" } });
+    expect((await relaysFor(NPUB, timeout)).reason).toBe("timeout");
+  });
+
+  test("a runner that cannot start says amy is missing instead of throwing", async () => {
+    const missing: Runner = async () => {
+      throw new Error("amy is not installed");
+    };
+    const list = await relaysFor(NPUB, missing);
+    expect(list.unknown).toBe(true);
+    expect(list.reason).toBe("no-amy");
+  });
+
+  test("a list that was read carries no failure reason", async () => {
+    const list = await relaysFor(NPUB, runnerWith([["r", "wss://nos.lol/"]]));
+    expect(list.unknown).toBe(false);
+    expect(list.reason).toBeUndefined();
+  });
+
+  test("the lookup asks amy for a short timeout, the same way the profile lookup does", async () => {
+    const seen: string[][] = [];
+    const runner: Runner = async (opts) => {
+      seen.push(opts.argv);
+      return { code: 0, stdout: "", stderr: "", json: { count: 0, events: [] } };
+    };
+    await relaysFor(NPUB, runner);
+    expect(seen[0]).toEqual(["fetch", "--kind", "10002", "--author", NPUB, "--limit", "1", "--timeout", "5"]);
   });
 
   test("resolveRelays prefers the pubkey's own list", async () => {
     const list = await relaysFor(NPUB, runnerWith([["r", "wss://nos.lol/"]]));
     expect(resolveRelays(list, ["wss://fallback.example/"])).toEqual(["wss://nos.lol/"]);
+  });
+});
+
+describe("how long an answer is kept", () => {
+  test("a no-list answer stays cached for ten minutes", async () => {
+    let calls = 0;
+    const runner: Runner = async () => {
+      calls += 1;
+      return { code: 0, stdout: "", stderr: "", json: { count: 0, events: [] } };
+    };
+    const base = new Date("2026-12-20T02:00:00Z").getTime();
+    setSystemTime(base);
+    expect((await relaysFor(NPUB, runner)).reason).toBe("no-list");
+    setSystemTime(base + 5 * 60 * 1000);
+    expect((await relaysFor(NPUB, runner)).reason).toBe("no-list");
+    expect(calls).toBe(1);
+    setSystemTime(base + 10 * 60 * 1000 + 1);
+    await relaysFor(NPUB, runner);
+    expect(calls).toBe(2);
+  });
+
+  test("a failure is retried after half a minute instead of sticking for the full cache", async () => {
+    let calls = 0;
+    const runner: Runner = async () => {
+      calls += 1;
+      if (calls === 1) return { code: 124, stdout: "", stderr: "", json: { error: "timeout" } };
+      return {
+        code: 0,
+        stdout: "",
+        stderr: "",
+        json: { count: 1, events: [{ id: "x", created_at: 1, kind: 10002, tags: [["r", "wss://relay.example/"]] }] },
+      };
+    };
+    const base = new Date("2026-12-20T02:00:00Z").getTime();
+    setSystemTime(base);
+    expect((await relaysFor(NPUB, runner)).reason).toBe("timeout");
+    setSystemTime(base + 10 * 1000);
+    expect((await relaysFor(NPUB, runner)).reason).toBe("timeout");
+    expect(calls).toBe(1);
+    setSystemTime(base + 31 * 1000);
+    const fresh = await relaysFor(NPUB, runner);
+    expect(fresh.unknown).toBe(false);
+    expect(calls).toBe(2);
+    // Once it is a real answer, it is kept for the full ten minutes again.
+    setSystemTime(base + 31 * 1000 + 5 * 60 * 1000);
+    await relaysFor(NPUB, runner);
+    expect(calls).toBe(2);
+  });
+});
+
+describe("what a failed lookup is called", () => {
+  test("no-list has no problem sentence; the three failures do", () => {
+    expect(relayLookupProblem("no-list")).toBeNull();
+    for (const reason of ["no-amy", "timeout", "unreachable"] as const) {
+      expect(relayLookupProblem(reason)).toContain("could not read your relay list");
+    }
   });
 });

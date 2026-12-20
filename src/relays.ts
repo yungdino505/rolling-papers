@@ -25,13 +25,44 @@ export interface RelayList {
   write: string[];
   /** Relays marked read-only. */
   read: string[];
-  /** True when the pubkey has no 10002 at all. */
+  /** True when there is no usable 10002 — none exists, or the lookup did not finish. */
   unknown: boolean;
+  /**
+   * Why `unknown`: "no-list" when the relays answered and had no list, and the three lookup
+   * failures otherwise. Absent when a list was read.
+   */
+  reason?: RelayLookupReason;
   /** The event that was read, so a screen can say how old the answer is. */
   createdAt?: number;
 }
 
+/**
+ * Why there is no list to use. `no-list` is an answer (a fresh key has no 10002); the other three
+ * mean the lookup itself did not finish and are failures the screen should say out loud.
+ */
+export type RelayLookupReason = "no-list" | "no-amy" | "timeout" | "unreachable";
+
+/** A sentence for a lookup failure, or null when `no-list` is simply an empty answer. */
+export function relayLookupProblem(reason: RelayLookupReason): string | null {
+  switch (reason) {
+    case "no-amy":
+      return "could not read your relay list — amy is not available";
+    case "timeout":
+      return "could not read your relay list — the lookup timed out";
+    case "unreachable":
+      return "could not read your relay list — no relay answered";
+    case "no-list":
+      return null;
+  }
+}
+
 const CACHE_MS = 10 * 60 * 1000;
+/** A failure is remembered briefly so a page's repeated asks do not hammer a dead lookup. */
+const FAILURE_CACHE_MS = 30 * 1000;
+
+function isFailure(list: RelayList): boolean {
+  return list.reason !== undefined && list.reason !== "no-list";
+}
 const cache = new Map<string, { at: number; list: RelayList }>();
 
 /** Parse the `r` tags of a 10002 into entries. Exported so the editor can reuse the same rule
@@ -53,14 +84,36 @@ export function parseRelayTags(tags: string[][]): RelayEntry[] {
 
 export async function relaysFor(npub: string, runner: Runner = runAmy, opts: { fresh?: boolean } = {}): Promise<RelayList> {
   const hit = cache.get(npub);
-  if (!opts.fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.list;
+  if (hit && !opts.fresh) {
+    const ttl = isFailure(hit.list) ? FAILURE_CACHE_MS : CACHE_MS;
+    if (Date.now() - hit.at < ttl) return hit.list;
+  }
 
-  const result = await runner({
-    argv: ["fetch", "--kind", "10002", "--author", npub, "--limit", "1"],
-  });
+  const remember = (list: RelayList): RelayList => {
+    cache.set(npub, { at: Date.now(), list });
+    return list;
+  };
+
+  let result;
+  try {
+    result = await runner({
+      argv: ["fetch", "--kind", "10002", "--author", npub, "--limit", "1", "--timeout", "5"],
+    });
+  } catch {
+    // No amy, no relay connection: the caller must still be able to fall back, and must know why.
+    return remember({ entries: [], write: [], read: [], unknown: true, reason: "no-amy" });
+  }
+
+  const error = (result.json as { error?: unknown } | null)?.error;
+  const timedOut = result.code === 124 || (typeof error === "string" && /timeout/i.test(error));
+  const failed: RelayLookupReason | undefined = timedOut
+    ? "timeout"
+    : result.code !== 0 || result.json === null
+      ? "unreachable"
+      : undefined;
 
   const events = (result.json as { events?: Array<{ tags?: string[][]; created_at?: number }> } | null)?.events ?? [];
-  const event = events[0];
+  const event = failed ? undefined : events[0];
   const entries = parseRelayTags(event?.tags ?? []);
 
   const list: RelayList = {
@@ -68,10 +121,10 @@ export async function relaysFor(npub: string, runner: Runner = runAmy, opts: { f
     write: entries.filter((e) => e.write).map((e) => e.url),
     read: entries.filter((e) => e.read && !e.write).map((e) => e.url),
     unknown: entries.length === 0,
+    ...(entries.length === 0 ? { reason: failed ?? "no-list" } : {}),
     createdAt: event?.created_at,
   };
-  cache.set(npub, { at: Date.now(), list });
-  return list;
+  return remember(list);
 }
 
 /** Write relays, or the fallback when the pubkey has no list. */

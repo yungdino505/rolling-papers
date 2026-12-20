@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { createApp } from "../src/server";
 import { lanes } from "../src/config";
 import { identityFromPairing } from "../src/identity";
-import { cleanLabel, profileName, profileNameOf } from "../src/profile";
+import { cleanLabel, lookupProfile, profileLookupNote, profileName, profileNameOf } from "../src/profile";
+import { clearRelayCache } from "../src/relays";
 import { pairingAccountName, signerPromptName } from "../src/pairing";
 import { addIdentity, displayLabels, loadSettings, newIdentityId, offeredRole, resetSettingsCache, type Identity } from "../src/settings";
 import type { AmyResult } from "../src/amyRunner";
@@ -707,5 +708,121 @@ describe("a config written before any of this", () => {
       resetSettingsCache();
       rmSync(older, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a lookup that fails says why", () => {
+  test("a profile lookup carries whether it timed out, was unavailable, errored or found nothing", async () => {
+    const timeout: Runner = async () => ({ code: 124, stdout: "", stderr: "", json: { error: "timeout" } });
+    const error: Runner = async () => ({ code: 1, stdout: "", stderr: "", json: { error: "boom" } });
+    const missing: Runner = async () => {
+      throw new Error("amy is not installed");
+    };
+    const empty: Runner = async () => ({ code: 0, stdout: "", stderr: "", json: { count: 0, events: [] } });
+    expect(await lookupProfile(ALICE, timeout)).toEqual({ name: null, reason: "timeout" });
+    expect(await lookupProfile(ALICE, error)).toEqual({ name: null, reason: "unreachable" });
+    expect(await lookupProfile(ALICE, missing)).toEqual({ name: null, reason: "no-amy" });
+    expect(await lookupProfile(ALICE, empty)).toEqual({ name: null, reason: "no-profile" });
+
+    const { runner } = kindZero({ [ALICE]: JSON.stringify({ name: "Alice" }) });
+    expect(await lookupProfile(ALICE, runner)).toEqual({ name: "Alice" });
+  });
+
+  test("a label that fell back keeps the reason on the identity, and says it in a sentence", async () => {
+    const timeout: Runner = async () => ({ code: 124, stdout: "", stderr: "", json: { error: "timeout" } });
+    const identity = await identityFromPairing({ npub: ALICE, account: "acct", existing: [], runner: timeout });
+    expect(identity.name).toBe("My account");
+    expect(identity.profileLookup).toBe("timeout");
+    expect(profileLookupNote("timeout")).toContain("profile could not be read");
+    expect(profileLookupNote("no-profile")).not.toContain("could not be read");
+    for (const reason of ["no-amy", "timeout", "unreachable"] as const) {
+      expect(profileLookupNote(reason)).toMatch(/profile could not be read/);
+    }
+  });
+
+  test("a profile that was read carries no reason", async () => {
+    const { runner } = kindZero({ [ALICE]: JSON.stringify({ name: "Alice" }) });
+    const identity = await identityFromPairing({ npub: ALICE, account: "acct", existing: [], runner });
+    expect(identity.profileLookup).toBeUndefined();
+  });
+
+  test("/api/identities and /api/setup hand the label reason and the relay reason to the page", async () => {
+    const timeoutOnRelays: Runner = async (opts) => {
+      if (opts.argv[0] === "fetch") return { code: 124, stdout: "", stderr: "", json: { error: "timeout" } };
+      return { code: 0, stdout: "", stderr: "", json: null };
+    };
+    const app3 = createApp({
+      dbPath: join(dir, "reasons.db"),
+      port: 0,
+      runner: timeoutOnRelays,
+      identities: [
+        { id: "k", name: "My account", npub: ALICE, account: "a", profileLookup: "timeout" },
+      ],
+    });
+    try {
+      clearRelayCache();
+      const origin = app3.server.url.origin;
+      const list = await (await fetch(`${origin}/api/identities`)).json();
+      const item = list.identities[0];
+      expect(item.labelNote).toContain("profile could not be read");
+      expect(item.relaysFromPubkey).toBe(false);
+      expect(item.relaysReason).toBe("timeout");
+      expect(item.relays).toEqual(["wss://relay.primal.net/", "wss://relay.damus.io/"]);
+
+      const setup = await (await fetch(`${origin}/api/setup`)).json();
+      expect(setup.identities[0].labelNote).toContain("profile could not be read");
+
+      const html = await (await fetch(`${origin}/`)).text();
+      expect(html).toContain("identity.labelNote");
+      expect(html).toContain("could not read your relay list");
+      expect(html).toContain("instead");
+      expect(html).not.toContain("fallback (no NIP-65 list found)");
+      expect(html).toContain("function relayNames");
+    } finally {
+      app3.close();
+    }
+  });
+});
+
+describe("the fallback relay pair", () => {
+  test("is primal and damus, not the relay that opened no socket during the launch", () => {
+    const fresh = mkdtempSync(join(tmpdir(), "rp-relays-default-"));
+    const prior = process.env.ROLLING_PAPERS_RELAYS;
+    delete process.env.ROLLING_PAPERS_RELAYS;
+    try {
+      process.env.ROLLING_PAPERS_DATA_DIR = fresh;
+      resetSettingsCache();
+      const settings = loadSettings();
+      expect(settings.relays).toEqual(["wss://relay.primal.net/", "wss://relay.damus.io/"]);
+      expect(settings.relays).not.toContain("wss://nos.lol/");
+    } finally {
+      if (prior === undefined) delete process.env.ROLLING_PAPERS_RELAYS;
+      else process.env.ROLLING_PAPERS_RELAYS = prior;
+      process.env.ROLLING_PAPERS_DATA_DIR = dir;
+      resetSettingsCache();
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("field hints on the event cards", () => {
+  test("each field's hint is rendered behind the same ? tip a switch uses", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    const start = html.indexOf("for (const field of spec.fields)");
+    expect(start).toBeGreaterThan(-1);
+    const loop = html.slice(start, html.indexOf("const preview = el(\"div\", { className: \"preview\"", start));
+    expect(loop).toContain("field.hint");
+    expect(loop).toContain('el("span", { className: "tip", title: field.hint, tabIndex: 0 }, "?")');
+    expect(loop).toContain("aria-label");
+  });
+});
+
+describe("a page from an older run says so instead of throwing a parse error", () => {
+  test("non-JSON answers show an 'app restarted, reload' line, and no API answer is parsed blind", async () => {
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toContain("function readJson(res)");
+    expect(html).toContain("The app restarted or sent an unexpected answer — reload this page.");
+    expect(html).not.toMatch(/await res\.json\(\)/);
+    expect(html).not.toContain("amy is not installed");
   });
 });

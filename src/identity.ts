@@ -2,7 +2,7 @@
 // signed. amy's `decode` does the bech32 work; the result is cached per process.
 
 import { runAmy } from "./amyRunner";
-import { profileName } from "./profile";
+import { lookupProfile } from "./profile";
 import { newIdentityId, type Identity, type IdentityRole } from "./settings";
 import type { Runner } from "./publish";
 
@@ -54,8 +54,8 @@ export interface PendingPairing {
  * Rename is right there.
  */
 export async function identityFromPairing(pairing: PendingPairing): Promise<Identity> {
-  const resolved = await profileName(pairing.npub, pairing.runner);
-  const name = resolved ?? "My account";
+  const resolved = await lookupProfile(pairing.npub, pairing.runner);
+  const name = resolved.name ?? "My account";
   const role =
     pairing.role === null
       ? undefined
@@ -66,5 +66,8 @@ export async function identityFromPairing(pairing: PendingPairing): Promise<Iden
     npub: pairing.npub,
     account: pairing.account,
     ...(role ? { role } : {}),
+    // The fallback label is fine; carrying why it happened lets the bar say the profile was not
+    // read rather than leave it looking like the publisher's own choice.
+    ...(resolved.name === null && resolved.reason ? { profileLookup: resolved.reason } : {}),
   };
 }

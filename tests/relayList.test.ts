@@ -220,3 +220,30 @@ describe("the relay list endpoint", () => {
     expect(list.npub).toBe("npub1test");
   });
 });
+
+describe("a relay list lookup that did not finish", () => {
+  test("is a failed answer with a reason, not \"no list yet\"", async () => {
+    const dying: Runner = async (opts) => {
+      if (opts.argv[0] === "fetch") return { code: 124, stdout: "", stderr: "", json: { error: "timeout" } };
+      return { code: 0, stdout: "", stderr: "", json: null };
+    };
+    const app2 = createApp({
+      dbPath: join(dir, "lookup-fails.db"),
+      port: 0,
+      runner: dying,
+      identities: [{ id: "t", name: "T", npub: "npub1t", account: "fixture-test" }],
+    });
+    try {
+      const origin = app2.server.url.origin;
+      const res = await fetch(`${origin}/api/relay-list`);
+      expect(res.status).toBe(502);
+      const body = await res.json();
+      expect(body.ok).toBe(false);
+      expect(body.reason).toBe("timeout");
+      expect(body.errors[0].message).toContain("could not read your relay list");
+      expect(body.unknown).toBeUndefined();
+    } finally {
+      app2.close();
+    }
+  });
+});

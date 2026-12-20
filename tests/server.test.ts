@@ -9,6 +9,7 @@ import { resetSettingsCache } from "../src/settings";
 import { clearPubkeyCache } from "../src/identity";
 import type { Runner } from "../src/publish";
 import type { AmyResult } from "../src/amyRunner";
+import { encodeNaddr } from "./naddr";
 
 const HEX = "c8d4cb64dfbfacda6a4551703c560b71e370099f798397406c8e3246f4bf6c4d";
 const dir = mkdtempSync(join(tmpdir(), "rolling-papers-test-"));
@@ -411,6 +412,118 @@ describe("renaming an identity", () => {
       expect(res.status).toBe(403);
     } finally {
       instance.close();
+    }
+  });
+});
+
+describe("a stale page cannot run against a new process", () => {
+  test("the page and index.html are no-store, so a reload cannot reuse an old document", async () => {
+    for (const path of ["/", "/index.html"]) {
+      const res = await fetch(base + path);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    }
+    // Static assets are not the document and keep their own behaviour.
+    const css = await fetch(base + "/theme.css");
+    expect(css.headers.get("content-type")).toContain("text/css");
+  });
+
+  test("a write with an old session token answers JSON that says the page is old, never HTML", async () => {
+    const res = await fetch(`${base}/api/drafts`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-rolling-papers-token": "token-from-an-older-run" },
+      body: JSON.stringify({ bundle }),
+    });
+    expect(res.status).toBe(403);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    const payload = await res.json();
+    expect(payload.error).toBe("missing_token");
+    expect(payload.errors?.[0]?.message).toMatch(/reload/i);
+  });
+
+  test("a handler that throws answers JSON, not Bun's HTML error page", async () => {
+    const crashOnSign: Runner = async (opts) => {
+      if (opts.argv[0] === "decode") return { code: 0, stdout: "", stderr: "", json: { type: "npub", pubkey: HEX } };
+      if (opts.argv[0] === "event") throw new Error("signer exploded");
+      return { code: 0, stdout: "", stderr: "", json: { count: 0, events: [] } };
+    };
+    const app3 = createApp({
+      dbPath: join(dir, "crash.db"),
+      port: 0,
+      runner: crashOnSign,
+      identities: [{ id: "t", name: "T", npub: "npub1t", account: "fixture-test" }],
+      feed: null,
+    });
+    try {
+      const origin = app3.server.url.origin;
+      const saved = await fetch(`${origin}/api/drafts`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rolling-papers-token": app3.sessionToken },
+        body: JSON.stringify({ bundle }),
+      });
+      const { draft } = await saved.json();
+
+      const res = await fetch(`${origin}/api/drafts/${draft.id}/publish`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rolling-papers-token": app3.sessionToken },
+        body: JSON.stringify({ confirm: true }),
+      });
+      expect(res.status).toBe(500);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      const text = await res.text();
+      expect(text.startsWith("<!doctype")).toBe(false);
+      const payload = JSON.parse(text);
+      expect(payload.error).toBe("internal_error");
+    } finally {
+      app3.close();
+    }
+  });
+
+  test("the preview returns both compose-screen warnings before the signer is asked for anything", async () => {
+    const app3 = createApp({
+      dbPath: join(dir, "warnpreview.db"),
+      port: 0,
+      runner: decoder,
+      identities: [{ id: "t", name: "T", npub: "npub1t", account: "fixture-test" }],
+      feed: null,
+    });
+    try {
+      const origin = app3.server.url.origin;
+      const link = encodeNaddr({ d: "my-key", author: HEX, kind: 30023 });
+      const res = await fetch(`${origin}/api/preview`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-rolling-papers-token": app3.sessionToken },
+        body: JSON.stringify({
+          lane: "podcast-episode",
+          bundle: {
+            context: {},
+            events: {
+              article: {
+                enabled: true,
+                attach: false,
+                fields: {
+                  title: "Detroit Starter Pack",
+                  body: "Notes.",
+                  image: "https://assets.example/cover.jpg",
+                },
+              },
+              note: {
+                enabled: true,
+                attach: false,
+                reference: true,
+                fields: { body: `The long read: nostr:${link}`, image: "https://assets.example/cover.jpg" },
+              },
+            },
+          },
+        }),
+      });
+      const payload = await res.json();
+      expect(payload.ok).toBe(true);
+      expect(payload.warnings.some((w: { where: string; event?: string }) => w.where === "revisionKey" && w.event === "article")).toBe(true);
+      expect(payload.warnings.some((w: { where: string; event?: string }) => w.where === "image" && w.event === "note")).toBe(true);
+    } finally {
+      app3.close();
     }
   });
 });

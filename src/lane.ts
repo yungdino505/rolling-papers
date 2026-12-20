@@ -7,6 +7,8 @@
 // the bonus material), can be included or excluded individually, and may reference each other
 // — which is why a bundle is built in order rather than looped over.
 
+import { naddrsIn } from "./naddr";
+
 export interface LaneField {
   key: string;
   label: string;
@@ -16,6 +18,11 @@ export interface LaneField {
   required: boolean;
   maxLength?: number;
   hint?: string;
+  /**
+   * For a `lines` field: commas also separate values (topics), where people type them naturally.
+   * Left off image URLs, where a comma is a legal part of the URL.
+   */
+  commas?: boolean;
 }
 
 export interface LaneTag {
@@ -254,11 +261,12 @@ export const podcastEpisode: Lane = {
         { key: "body", label: "Article body", kind: "longtext", required: true },
         {
           key: "topics",
-          label: "Topics",
+          label: "Topics (optional — separate with commas or new lines)",
           kind: "lines",
           required: false,
+          commas: true,
           placeholder: "diy, cassette, field-recording",
-          hint: "one per line, lowercase, no # — three to six specific ones beat a dozen broad ones",
+          hint: "separate with commas or new lines, lowercase, no # — three to six specific ones beat a dozen broad ones",
         },
         {
           key: "revisionKey",
@@ -319,15 +327,16 @@ export const podcastEpisode: Lane = {
           // The hint says why it is here at all, because "a picture field on a note" is not obvious
           // to someone who has not tried to make a link look like something in a comment.
           hint:
-            "a URL to any hosted image — no upload. Picking an episode fills in its artwork; clear it for a note meant as a reply.",
+            "a URL to any hosted image — no upload. Picking an episode fills in its artwork; clear it for a note meant as a reply. A note that links an article already shows that article's picture, so filling this draws it twice.",
         },
         {
           key: "topics",
-          label: "Topics",
+          label: "Topics (optional — separate with commas or new lines)",
           kind: "lines",
           required: false,
+          commas: true,
           placeholder: "diy, cassette",
-          hint: "one per line, lowercase, no # — keep it to a handful",
+          hint: "separate with commas or new lines, lowercase, no # — keep it to a handful",
         },
       ],
       reference: { target: "article", label: "shows with the article", defaultOn: false, tag: "a" },
@@ -429,6 +438,17 @@ const fieldChecks: Record<string, (value: string) => string | null> = {
     return bad.length ? `Image URLs must start with http(s): ${bad[0].slice(0, 40)}` : null;
   },
 };
+
+/**
+ * The values of a `lines` field. Topics take commas as well as new lines — that is what a person
+ * types there — while image URLs keep commas, because a comma is a legal part of the URL.
+ */
+function lineValues(commas: boolean, raw: string): string[] {
+  return raw
+    .split(commas ? /[\r\n,]+/ : /\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
 
 function checkFields(fields: LaneField[], draft: Draft, eventId?: string): FieldError[] {
   const errors: FieldError[] = [];
@@ -574,15 +594,14 @@ export function prepareBundle(
     if (!draft?.enabled) continue;
     for (const field of spec.fields) {
       if (field.kind !== "lines") continue;
-      const count = (draft.fields[field.key] ?? "")
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean).length;
+      const count = lineValues(field.commas === true, draft.fields[field.key] ?? "").length;
       if (count > 5) {
+        // The label now carries parentheticals ("Topics (optional — …)"); the sentence wants the noun.
+        const noun = field.label.replace(/\s*\(.*$/, "").toLowerCase();
         warnings.push({
           where: field.key,
           event: spec.id,
-          message: `${count} ${field.label.toLowerCase()} — more than five reads as tagging for reach, and some clients weigh against it`,
+          message: `${count} ${noun} — more than five reads as tagging for reach, and some clients weigh against it`,
         });
       }
     }
@@ -590,6 +609,8 @@ export function prepareBundle(
 
   const events: BuiltEvent[] = [];
   const builtAddresses = new Map<string, string>();
+  /** The resolved draft per event (defaults applied, revision key filled), for the post-build checks. */
+  const resolvedDrafts = new Map<string, EventDraft>();
 
   const ordered = [...lane.events].sort((a, b) => a.order - b.order);
 
@@ -603,6 +624,7 @@ export function prepareBundle(
       fields.revisionKey = revisionKeyFrom(fields.title ?? "");
     }
     const draft = { ...given, fields };
+    resolvedDrafts.set(spec.id, draft);
     const values = merged(bundle.context, draft);
 
     // A switch absent from the draft means "not decided", which is its spec default. Reading it as
@@ -682,10 +704,8 @@ export function prepareBundle(
 
         // One tag per line: images, categories.
         if (rule.repeat) {
-          const lines = value
-            .split(/\r?\n/)
-            .map((l) => l.trim())
-            .filter(Boolean);
+          const fieldSpec = rule.field !== undefined ? spec.fields.find((f) => f.key === rule.field) : undefined;
+          const lines = lineValues(fieldSpec?.commas === true, value);
           if (!lines.length) {
             if (rule.required) {
               eventErrors.push({
@@ -790,6 +810,49 @@ export function prepareBundle(
     });
 
     errors.push(...eventErrors);
+  }
+
+  // Two traps the form can see before the signer is asked for anything: a note whose link names a
+  // different revision key than the article will publish under, and a picture drawn twice.
+  const article = events.find((e) => e.id === "article");
+  const note = events.find((e) => e.id === "note");
+  const articleDraft = resolvedDrafts.get("article");
+  const noteDraft = resolvedDrafts.get("note");
+  if (article?.enabled && note?.enabled && articleDraft && noteDraft) {
+    const articleD = article.tags.find((t) => t[0] === "d")?.[1] ?? "";
+    const links = naddrsIn(note.content).filter(
+      (a) => a.kind === article.kind && a.author.toLowerCase() === pubkeyHex.toLowerCase(),
+    );
+    // Detached: the link must name the key the article will publish under. Attached: the key the
+    // placeholder promises when it is blank (the title's) is the trap — the episode key is not.
+    const titleKey = revisionKeyFrom(articleDraft.fields.title ?? "");
+    const broken = articleD
+      ? articleDraft.attach
+        ? links.find((a) => a.d === titleKey && a.d !== articleD)
+        : links.find((a) => a.d !== articleD)
+      : undefined;
+    if (broken) {
+      // An attached article publishes under the episode's key whatever the Revision key holds, so
+      // "fill the Revision key" would name a field that cannot fix it; the link or the switch can.
+      const fix = articleDraft.attach
+        ? `update the note's link to “${articleD}”, or untick attached to the show and set the Revision key`
+        : "fill the Revision key so the two agree";
+      warnings.push({
+        where: "revisionKey",
+        event: "article",
+        message: `the note links an article address for “${broken.d}”, but this article publishes as “${articleD}” — ${fix}`,
+      });
+    }
+    const articleImage = (articleDraft.fields.image ?? "").trim();
+    const noteImage = (noteDraft.fields.image ?? "").trim();
+    if (noteDraft.reference === true && articleImage && noteImage) {
+      warnings.push({
+        where: "image",
+        event: "note",
+        message:
+          "the note links the article and both carry a picture — the article card shows the article's picture and the note's Picture adds a second copy; clear the note's Picture so the picture appears once, not twice",
+      });
+    }
   }
 
   const enabled = events.filter((e) => e.enabled);

@@ -40,8 +40,9 @@ import {
   type Identity,
   type IdentityRole,
 } from "./settings";
-import { clearRelayCache, parseRelayTags, relaysFor, resolveRelays } from "./relays";
+import { clearRelayCache, parseRelayTags, relayLookupProblem, relaysFor, resolveRelays, type RelayLookupReason } from "./relays";
 import { identityFromPairing, pubkeyHexFor } from "./identity";
+import { profileLookupNote } from "./profile";
 import { publishBundle } from "./publish";
 import type { Runner } from "./publish";
 import { mergeRelayTargets, relayListTags, saveRelayList, validateRelayEntries } from "./relayList";
@@ -150,17 +151,29 @@ export function createApp(options: AppOptions = {}) {
     const base = options.identities ?? loadSettings().identities;
     return base
       .filter((i) => !removedIdentities.has(i.id))
-      .map((i) => (renamedIdentities.has(i.id) ? { ...i, name: renamedIdentities.get(i.id)! } : i));
+      .map((i) => {
+        if (!renamedIdentities.has(i.id)) return i;
+        // A rename makes the label the owner's word, so the old profile fallback reason goes too.
+        const { profileLookup: _dropped, ...rest } = i;
+        return { ...rest, name: renamedIdentities.get(i.id)! };
+      });
   }
 
   function fallbackRelays(): string[] {
     return options.relays ?? loadSettings().relays;
   }
 
-  async function relaySetFor(identity: Identity): Promise<{ relays: string[]; fromPubkey: boolean }> {
+  async function relaySetFor(
+    identity: Identity,
+  ): Promise<{ relays: string[]; fromPubkey: boolean; reason?: RelayLookupReason | "no-write" }> {
     if (options.relays) return { relays: [...options.relays], fromPubkey: false };
     const list = await relaysFor(identity.npub, options.runner);
-    return { relays: resolveRelays(list, fallbackRelays()), fromPubkey: !list.unknown };
+    const relays = resolveRelays(list, fallbackRelays());
+    // `fromPubkey` is about where the answer actually came from: a list with only read relays
+    // falls back too, and saying it came from the list would name relays it never contained.
+    const fromPubkey = list.write.length > 0;
+    const reason = fromPubkey ? undefined : list.unknown ? (list.reason ?? "no-list") : "no-write";
+    return { relays, fromPubkey, reason };
   }
 
   const server = Bun.serve({
@@ -178,12 +191,25 @@ export function createApp(options: AppOptions = {}) {
       }
       if (req.method !== "GET" && req.method !== "HEAD") {
         const token = req.headers.get("x-rolling-papers-token");
-        if (token !== SESSION_TOKEN) return json({ error: "missing_token" }, 403);
+        if (token !== SESSION_TOKEN) {
+          return json(
+            {
+              error: "missing_token",
+              errors: [
+                {
+                  where: "session",
+                  message: "This page was loaded from an earlier run of the app — reload it to pick up the current session.",
+                },
+              ],
+            },
+            403,
+          );
+        }
       }
 
       if (req.method === "GET" && (path === "/" || path === "/index.html")) {
         return new Response(indexHtml.replace("__SESSION_TOKEN__", SESSION_TOKEN), {
-          headers: { "content-type": "text/html; charset=utf-8" },
+          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
         });
       }
 
@@ -326,7 +352,14 @@ export function createApp(options: AppOptions = {}) {
           feedSkipped: settings.feedSkipped === true,
           madeWith: settings.madeWith === true,
           show,
-          identities: list.map((i) => ({ id: i.id, name: i.name, npub: i.npub, role: i.role, label: labels.get(i.id) ?? i.name })),
+          identities: list.map((i) => ({
+            id: i.id,
+            name: i.name,
+            npub: i.npub,
+            role: i.role,
+            label: labels.get(i.id) ?? i.name,
+            labelNote: i.profileLookup ? profileLookupNote(i.profileLookup) : undefined,
+          })),
         });
       }
 
@@ -433,19 +466,23 @@ export function createApp(options: AppOptions = {}) {
         return json({ ok: true, identity: identityList().find((i) => i.id === id) });
       }
 
-      if (req.method === "GET" && path === "/api/identities") {        const out = [];
+      if (req.method === "GET" && path === "/api/identities") {
+        const out = [];
         const labels = displayLabels(identityList());
         for (const identity of identityList()) {
           let relays: string[] = fallbackRelays();
           let fromPubkey = false;
+          let relaysReason: string | undefined;
           let unavailable: string | undefined;
           try {
             const resolved = await relaySetFor(identity);
             relays = resolved.relays;
             fromPubkey = resolved.fromPubkey;
+            relaysReason = resolved.reason;
           } catch (err) {
-            // Almost always "amy is not installed yet". Say so instead of a stack trace.
+            // relaysFor catches its own failures; this is the last guard so the list still renders.
             unavailable = String((err as Error)?.message ?? err);
+            relaysReason = "unreachable";
           }
           out.push({
             id: identity.id,
@@ -453,12 +490,14 @@ export function createApp(options: AppOptions = {}) {
             // What the switch prints. The stored name is unsuffixed; two keys with the same name
             // get the word that tells them apart, and only where two names collide.
             label: labels.get(identity.id) ?? identity.name,
+            labelNote: identity.profileLookup ? profileLookupNote(identity.profileLookup) : undefined,
             npub: identity.npub,
             account: identity.account,
             role: identity.role,
             note: identity.note,
             relays,
             relaysFromPubkey: fromPubkey,
+            relaysReason,
             unavailable,
           });
         }
@@ -726,11 +765,24 @@ export function createApp(options: AppOptions = {}) {
         } catch (err) {
           return json({ ok: false, errors: [{ where: "relay", message: String(err) }] }, 502);
         }
+        // A lookup that did not finish is a failure, not "this account has no list yet": saying the
+        // latter would invite someone to write a list over a lookup that simply timed out.
+        if (list.reason && list.reason !== "no-list") {
+          return json(
+            {
+              ok: false,
+              reason: list.reason,
+              errors: [{ where: "relay", message: relayLookupProblem(list.reason) ?? "could not read your relay list" }],
+            },
+            502,
+          );
+        }
         return json({
           ok: true,
           identity: { id: identity.id, name: identity.name, npub: identity.npub },
           relays: list.entries,
           unknown: list.unknown,
+          reason: list.reason,
           createdAt: list.createdAt,
         });
       }
@@ -835,6 +887,12 @@ export function createApp(options: AppOptions = {}) {
       }
 
       return json({ error: "not_found" }, 404);
+    },
+    // Bun answers an uncaught throw with an HTML error page, which a page calling res.json()
+    // reports as a JSON parse error instead of the failure that happened. Everything this server
+    // sends to the page is JSON, including a crash, so a stale or broken call always reads.
+    error(err) {
+      return json({ ok: false, error: "internal_error", detail: String((err as Error)?.message ?? err) }, 500);
     },
   });
 

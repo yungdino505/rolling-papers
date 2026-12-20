@@ -75,6 +75,8 @@
                                  color: var(--ink); padding: 0.35rem 0.8rem; font-size: 0.85rem; }
       .identity-options button + button { border-left: 1px solid var(--rule); }
       .identity-options button[aria-pressed="true"] { background: var(--btn-bg); color: var(--btn-ink); }
+      .identity-options button .identity-sub { display: block; font-size: 0.68rem; font-weight: 400;
+                                               font-family: var(--font-body); opacity: 0.75; }
 
       fieldset { border: 1px solid var(--rule); border-radius: var(--radius); padding: 0.9rem 1rem 1.1rem; margin: 1.25rem 0 0; }
       legend { padding: 0 0.4rem; font-family: var(--font-label); font-size: 0.8rem; text-transform: uppercase;
@@ -515,6 +517,22 @@
         else statusEl.appendChild(html);
       }
 
+      /**
+       * Read a response as JSON, or say the app restarted. A page from an older run can outlive
+       * the process it came from, and a body that is not JSON at all would otherwise surface as a
+       * raw SyntaxError — which reads like a broken app instead of the one action that fixes it.
+       */
+      async function readJson(res) {
+        const text = await res.text();
+        try {
+          return JSON.parse(text);
+        } catch {
+          const message = "The app restarted or sent an unexpected answer — reload this page.";
+          showStatus(message, false);
+          throw new Error(message);
+        }
+      }
+
       // An npub short enough to read in a button bar and in a confirm, long enough to tell two
       // keys apart at a glance. The name is ours and can be similar; the key is the fact.
       function shortNpub(npub) {
@@ -577,8 +595,11 @@
 
         for (const identity of identities) {
           // `label` is the server's answer to "what do I print here": the stored name, plus the role
-          // when two keys share a name. The page never invents a suffix of its own.
-          const button = el("button", { type: "button", textContent: identity.label || identity.name });
+          // when two keys share a name. The page never invents a suffix of its own. When the label
+          // fell back because the profile could not be read, the reason is a second line under it.
+          const button = el("button", { type: "button" });
+          button.appendChild(el("span", {}, identity.label || identity.name));
+          if (identity.labelNote) button.appendChild(el("span", { className: "identity-sub" }, identity.labelNote));
           button.setAttribute("aria-pressed", String(identity.id === selectedIdentity?.id));
           button.addEventListener("click", () => {
             selectedIdentity = identity;
@@ -645,17 +666,31 @@
         return `${n} relay${n === 1 ? "" : "s"}`;
       }
 
+      /** Relay host names from the response, so the line never retypes a relay the server did not name. */
+      function relayNames(list) {
+        const names = (list || []).map((r) => r.replace(/^wss?:\/\//i, "").replace(/\/$/, ""));
+        if (!names.length) return "the fallback relays";
+        if (names.length === 1) return names[0];
+        return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+      }
+
       function paintIdentityNote() {
         const note = document.getElementById("identity-note");
         if (!note) return;
         const key = `signing key ${shortNpub(selectedIdentity?.npub)}`;
-        if (selectedIdentity?.unavailable) {
-          note.textContent = `${key} · relay list unavailable — amy is not installed`;
-          return;
+        let from;
+        if (selectedIdentity?.relaysFromPubkey) {
+          from = `${relayCount(relaysShown.length)} from its NIP-65 list`;
+        } else {
+          const why = selectedIdentity?.relaysReason;
+          const lead =
+            why === "no-list"
+              ? "no NIP-65 list found"
+              : why === "no-write"
+                ? "your NIP-65 list names no write relays"
+                : "could not read your relay list";
+          from = `${lead} — publishing to ${relayNames(relaysShown)} instead`;
         }
-        const from = selectedIdentity?.relaysFromPubkey
-          ? `${relayCount(relaysShown.length)} from its NIP-65 list`
-          : `${relayCount(relaysShown.length)}, fallback (no NIP-65 list found)`;
         note.textContent = [key, selectedIdentity?.note, from].filter(Boolean).join(" · ");
       }
 
@@ -679,7 +714,7 @@
           body: JSON.stringify({ name }),
         });
         if (!res.ok) {
-          const payload = await res.json().catch(() => ({}));
+          const payload = await readJson(res).catch(() => ({}));
           showStatus(
             payload.error === "name_taken"
               ? "Another key in this list already has that name. Two labels the same would make the switch ambiguous at publish time."
@@ -880,7 +915,16 @@
           for (const field of spec.fields) {
             const wrap = el("div");
             const label = el("label", { htmlFor: `f-${spec.id}-${field.key}` }, field.label);
-            if (!field.required) label.appendChild(el("span", { className: "hint" }, " (optional)"));
+            if (!field.required && !/\(optional/i.test(field.label)) {
+              label.appendChild(el("span", { className: "hint" }, " (optional)"));
+            }
+            if (field.hint) {
+              // A field's explanation sits behind the same "?" as a switch's: on the label, so the
+              // form stays readable while the words are still one hover or tap away.
+              const tip = el("span", { className: "tip", title: field.hint, tabIndex: 0 }, "?");
+              tip.setAttribute("aria-label", `${field.label}: ${field.hint}`);
+              label.appendChild(tip);
+            }
             wrap.appendChild(label);
             const multiline = field.kind === "longtext" || field.kind === "lines";
             const input = multiline
@@ -992,7 +1036,7 @@
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ lane: laneId, bundle, identity: selectedIdentity?.id }),
           });
-          const payload = await res.json();
+          const payload = await readJson(res);
           lastPreview = payload.events || [];
           renderPreviewPayload(lastPreview);
 
@@ -1025,7 +1069,7 @@
       }
 
       async function loadLane(id, opts = {}) {
-        lane = await (await fetch(`/api/lane?lane=${encodeURIComponent(id)}`)).json();
+        lane = await readJson(await fetch(`/api/lane?lane=${encodeURIComponent(id)}`));
         laneId = lane.id;
         document.getElementById("lane-title").textContent = `Compose — ${lane.title}`;
         document.getElementById("lane-meta").textContent =
@@ -1049,7 +1093,7 @@
         renderEvents();
         // The episode block is only useful when there is a feed to pick from, or when the
         // lane cannot work without one (the podcast lane errors if it is left empty).
-        const setupInfo = await (await fetch("/api/setup")).json();
+        const setupInfo = await readJson(await fetch("/api/setup"));
         feedReady = Boolean(setupInfo.hasFeed && !setupInfo.feedSkipped);
         // Whether the episode block is on screen is the events' business, not the lane's:
         // renderEvents has just run and called syncEpisodeBlock() — but it ran *before* feedReady
@@ -1071,7 +1115,7 @@
         try {
           const res = await fetch(refresh ? "/api/feed?refresh=1" : "/api/feed");
           if (!res.ok) return null;
-          return await res.json();
+          return await readJson(res);
         } catch {
           return null;
         }
@@ -1191,7 +1235,7 @@
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ id: currentId ?? undefined, lane: laneId, bundle: valuesToBundle(), identity: selectedIdentity?.id }),
         });
-        const payload = await res.json();
+        const payload = await readJson(res);
         if (!res.ok) {
           const list = el("ul");
           for (const err of payload.errors || [{ where: "form", message: "unknown error" }]) {
@@ -1236,7 +1280,7 @@
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ confirm: true, identity: selectedIdentity?.id }),
           });
-          const payload = await res.json();
+          const payload = await readJson(res);
           const box = el("div");
           if (payload.results?.length) {
             box.appendChild(el("strong", {}, payload.ok ? "Published." : "Partly published."));
@@ -1422,7 +1466,7 @@
           }),
         });
         if (!res.ok) {
-          const told = await res.json().catch(() => ({}));
+          const told = await readJson(res).catch(() => ({}));
           status.textContent = told.detail ?? `could not start pairing (${res.status})`;
           return;
         }
@@ -1483,7 +1527,7 @@
       }
 
       async function pollPairing() {
-        const state = await (await fetch("/api/pair")).json();
+        const state = await readJson(await fetch("/api/pair"));
         const status = document.getElementById("pair-status");
         const qr = document.getElementById("pair-qr");
 
@@ -1545,7 +1589,7 @@
       }
 
       async function loadSetup() {
-        const setup = await (await fetch("/api/setup")).json();
+        const setup = await readJson(await fetch("/api/setup"));
         const panel = document.getElementById("setup");
         panel.hidden = !setup.needsSetup && !setup.feedSkipped;
 
@@ -1598,7 +1642,7 @@
             // Naming the first of two would read as the one that publishes, and stay that way
             // while the bar says otherwise.
             ? "Two signing keys are paired — the switch in the bar picks which one publishes."
-            : `Publishing as “${setup.identities[0].label || setup.identities[0].name}” — signing key ${shortNpub(setup.identities[0].npub)}`;
+            : `Publishing as “${setup.identities[0].label || setup.identities[0].name}” — signing key ${shortNpub(setup.identities[0].npub)}${setup.identities[0].labelNote ? ` — ${setup.identities[0].labelNote}` : ""}`;
         // Read here rather than in a second call: the switch must not show one thing while the
         // config says another.
         paintMadeWith(setup.madeWith === true);
@@ -1626,7 +1670,7 @@
 
       async function loadIdentities() {
         try {
-          const data = await (await fetch("/api/identities")).json();
+          const data = await readJson(await fetch("/api/identities"));
           identities = data.identities || [];
           pairing = data.pairing ?? null;
           selectedIdentity = identities.find((i) => i.id === selectedIdentity?.id) ?? identities[0] ?? null;
@@ -1645,7 +1689,7 @@
 
       async function loadAbout() {
         try {
-          const h = await (await fetch("/api/health")).json();
+          const h = await readJson(await fetch("/api/health"));
           const banner = document.getElementById("amy-missing");
           if (h.amy?.present === false) {
             banner.hidden = false;
@@ -1667,7 +1711,7 @@
       }
 
       async function loadDrafts() {
-        const { drafts } = await (await fetch("/api/drafts")).json();
+        const { drafts } = await readJson(await fetch("/api/drafts"));
         const body = document.getElementById("drafts");
         body.innerHTML = "";
         for (const d of drafts) {
@@ -1726,7 +1770,7 @@
         // Everything that went out from this machine, newest first. Walking the drafts would be
         // one request each and would also hide anything that is not a draft — a relay list belongs
         // to no draft, and the record of what was published has to include it.
-        const { publishes } = await (await fetch("/api/publishes?limit=8")).json();
+        const { publishes } = await readJson(await fetch("/api/publishes?limit=8"));
         const rows = publishes || [];
         for (const p of rows) {
           const tr = el("tr");
@@ -1782,7 +1826,7 @@
           if (fresh) q.set("fresh", "1");
           if (selectedIdentity?.id) q.set("identity", selectedIdentity.id);
           const res = await fetch("/api/relay-list?" + q.toString());
-          const payload = await res.json();
+          const payload = await readJson(res);
           if (!res.ok) {
             relayEntries = [];
             state.textContent = payload.errors?.[0]?.message ?? "could not read the relay list";
@@ -1867,7 +1911,7 @@
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ identity: selectedIdentity?.id, relays: relayEntries, confirm: true }),
           });
-          const payload = await res.json();
+          const payload = await readJson(res);
           status.className = payload.ok ? "ok" : "fail";
           status.innerHTML = "";
           if (payload.ok) {
@@ -1920,7 +1964,7 @@
       }
 
       async function loadLanes() {
-        const data = await (await fetch("/api/lanes")).json();
+        const data = await readJson(await fetch("/api/lanes"));
         // Every lane is listed, even one that cannot publish until a feed is set: hiding it made
         // merch the landing screen on a fresh install, and the episode lane is the point of the app.
         lanes = data.lanes || [];
@@ -1988,7 +2032,7 @@
             showStatus("Could not remove that identity: " + (await res.text()).slice(0, 120), false);
             return;
           }
-          const payload = await res.json();
+          const payload = await readJson(res);
           selectedIdentity = null;
           await loadIdentities();
           await loadSetup();
@@ -2053,7 +2097,7 @@
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ input }),
           });
-          const payload = await res.json();
+          const payload = await readJson(res);
           if (!res.ok) {
             out.textContent = payload.errors?.[0]?.message ?? "could not find a feed there";
             return;
@@ -2097,7 +2141,7 @@
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ term }),
           });
-          const payload = await res.json();
+          const payload = await readJson(res);
           if (!res.ok) {
             results.textContent = payload.errors?.[0]?.message ?? "search failed";
             return;
@@ -2117,7 +2161,7 @@
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({ url: hit.feedUrl }),
               });
-              const got = await chosen.json();
+              const got = await readJson(chosen);
               document.getElementById("setup-feed-result").textContent = chosen.ok
                 ? `✓ ${got.show.title} — ${got.show.episodes} episodes`
                 : (got.errors?.[0]?.message ?? "could not read that feed");
@@ -2179,7 +2223,7 @@
         if (new URLSearchParams(location.search).get("pair") === "1") {
           void startPairing();
         } else {
-          const live = await (await fetch("/api/pair")).json();
+          const live = await readJson(await fetch("/api/pair"));
           if (live.status === "waiting") {
             document.getElementById("pair-panel").hidden = false;
             pairTimer = setInterval(pollPairing, 2000);
@@ -2192,7 +2236,7 @@
         if (requested) {
           const res = await fetch("/api/drafts/" + requested);
           if (res.ok) {
-            const { draft } = await res.json();
+            const { draft } = await readJson(res);
             const picker2 = document.getElementById("lane-picker");
             picker2.value = draft.lane;
             await loadLane(draft.lane, { skipPreview: true });

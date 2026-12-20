@@ -10,6 +10,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataDir, env } from "./paths";
+import type { ProfileReason } from "./profile";
 
 /**
  * What this key is for. Two keys on one install is the only case that has one: a host key and the
@@ -40,6 +41,11 @@ export interface Identity {
   role?: IdentityRole;
   /** Why this identity might not be usable yet. */
   note?: string;
+  /**
+   * Why the label fell back to "My account": the kind 0 lookup could not be read when the key was
+   * paired. Absent when a profile was read, or once the label has been renamed to the owner's word.
+   */
+  profileLookup?: ProfileReason;
 }
 
 export interface Settings {
@@ -63,8 +69,16 @@ export interface Settings {
   madeWith?: boolean;
 }
 
-/** The relays a fresh install falls back to when the publisher has no list. */
-const DEFAULT_RELAYS = ["wss://relay.primal.net/", "wss://nos.lol/"];
+/**
+ * The relays a fresh install falls back to when the publisher has no list.
+ *
+ * Two, and both kept because they answered on the last probe (2026-12-19): relay.primal.net in
+ * 623 ms and relay.damus.io in 253 ms. nos.lol is out — it opened no WebSocket in four
+ * twenty-second attempts that evening, so a first publish showed a red failure that was not the
+ * publisher's fault. relay.ditto.pub was considered and left out: every entry here is a copy of the
+ * person's post that they did not choose and cannot withdraw, so the list stays at two.
+ */
+const DEFAULT_RELAYS = ["wss://relay.primal.net/", "wss://relay.damus.io/"];
 
 function settingsPath(): string {
   return join(dataDir(), "config.json");
@@ -280,7 +294,9 @@ export function renameIdentity(id: string, name: string): Identity | undefined {
   const settings = loadSettings();
   const target = settings.identities.find((i) => i.id === id);
   if (!target) return undefined;
-  const renamed: Identity = { ...target, name };
+  // The label is now the owner's word, so it no longer claims to be a profile that could not be read.
+  const { profileLookup: _dropped, ...rest } = target;
+  const renamed: Identity = { ...rest, name };
   saveSettings({ identities: settings.identities.map((i) => (i.id === id ? renamed : i)) });
   return renamed;
 }
