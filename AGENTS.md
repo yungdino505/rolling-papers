@@ -34,7 +34,9 @@ work around it, and do not use `--no-verify` on a push.
 4. **Never add a dependency without asking**, and say what it costs in size and supply-chain risk.
 5. **Never read, write or print secrets.** No `.env`, no keys, no tokens.
 6. **Stay inside this repo.** Do not touch global config or the machine's setup.
-7. **Do not commit or push unless asked.** If a commit is wanted, write the message and stop.
+7. **Finish requested changes on GitHub.** Commit and push a requested change to the intended repository
+   unless asked to keep it local. The pre-push guard still decides what may be published; never bypass it or
+   push somewhere else to get around it.
 8. **Restate the plan before you build**, and write no code until it is confirmed.
 9. **No names.** Not the owner's, not yours. No real names, handles, addresses or emails in code,
    comments, fixtures, commit messages or placeholders. Use `<placeholder>`.
