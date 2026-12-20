@@ -4,6 +4,8 @@ Draft and publish podcast notes, articles and shop items to Nostr from a small a
 machine. Nothing in it holds a key: each publish is approved by the signer you already use. A show is
 not required, and no-casters are supported.
 
+Rolling Papers is a personal tool I built for myself, but I thought other people might be able to use it too.
+
 It is an **outbox**, not a feed client. Drafts live in one SQLite file, and signed events are build
 artifacts.
 
